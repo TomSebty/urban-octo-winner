@@ -21,6 +21,8 @@ click==8.5.1
     # via uvicorn
 colorama==0.4.6 ; sys_platform == 'win32'
     # via pytest
+et-xmlfile==2.0.0
+    # via openpyxl
 fastapi==0.166.0
     # via brandvoice-backend
 h11==0.16.0
@@ -39,6 +41,8 @@ idna==3.21
     #   httpx
 iniconfig==2.3.1
     # via pytest
+openpyxl==3.1.5
+    # via brandvoice-backend
 opentelemetry-api==1.46.1
     # via fastapi
 packaging==26.4
