@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { FileText, LogOut, Plus, Settings, Sparkles, Store } from "lucide-react";
+import { FileText, LogOut, Plus, Settings, Store } from "lucide-react";
+import { BrandLogo } from "@/components/brand-logo";
 
 const navItems = [
   { href: "/library", label: "ספריית התוכן", icon: FileText },
@@ -16,11 +17,8 @@ export function AppSidebar() {
 
   return (
     <aside className="flex w-64 shrink-0 flex-col bg-foreground p-4 text-background">
-      <div className="flex items-center gap-3 px-2 py-4 text-xl font-bold">
-        <span className="flex size-10 items-center justify-center rounded-xl bg-primary text-primary-foreground">
-          <Sparkles className="size-5" />
-        </span>
-        BrandVoice
+            <div className="px-2 py-4">
+        <BrandLogo />
       </div>
 
       <nav className="mt-6 flex flex-1 flex-col gap-1">
