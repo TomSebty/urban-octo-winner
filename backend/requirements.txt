@@ -45,6 +45,10 @@ packaging==26.4
     # via pytest
 pluggy==1.7.0
     # via pytest
+psycopg==3.3.10
+    # via brandvoice-backend
+psycopg-binary==3.3.10 ; implementation_name != 'pypy'
+    # via psycopg
 pydantic==2.14.4
     # via
     #   brandvoice-backend
@@ -59,7 +63,9 @@ pyjwt==2.15.1
 pytest==9.2.0
     # via brandvoice-backend
 python-dotenv==1.2.4
-    # via uvicorn
+    # via
+    #   brandvoice-backend
+    #   uvicorn
 pyyaml==6.0.4
     # via uvicorn
 sqlalchemy==2.1.10
@@ -75,6 +81,7 @@ typing-extensions==4.16.0
     #   anyio
     #   fastapi
     #   opentelemetry-api
+    #   psycopg
     #   pydantic
     #   pydantic-core
     #   sqlalchemy
@@ -85,6 +92,8 @@ typing-inspection==0.4.5
     # via
     #   fastapi
     #   pydantic
+tzdata==2026.6 ; sys_platform == 'win32'
+    # via psycopg
 uvicorn==0.56.0
     # via brandvoice-backend
 uvloop==0.24.0 ; platform_python_implementation != 'PyPy' and sys_platform != 'cygwin' and sys_platform != 'win32'
