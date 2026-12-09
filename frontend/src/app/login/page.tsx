@@ -2,11 +2,12 @@
 
 import type { SubmitEvent } from "react";
 import Link from "next/link";
-import { ArrowLeft, Sparkles } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { BrandLogo } from "@/components/brand-logo";
 
 export default function LoginPage() {
   function handleSubmit(e: SubmitEvent<HTMLFormElement>) {
@@ -18,12 +19,7 @@ export default function LoginPage() {
     <main className="grid min-h-screen flex-1 lg:grid-cols-2">
       {/* צד המותג */}
       <section className="relative hidden flex-col justify-between overflow-hidden bg-foreground p-12 text-background lg:flex">
-        <div className="flex items-center gap-3 text-2xl font-bold">
-          <span className="flex size-12 items-center justify-center rounded-xl bg-primary text-primary-foreground">
-            <Sparkles className="size-6" />
-          </span>
-          BrandVoice
-        </div>
+        <BrandLogo />
         <div className="flex flex-col gap-6">
           <p className="text-sm font-semibold tracking-wide text-[#F09A72]">סטודיו תוכן מבוסס AI</p>
           <h2 className="text-5xl font-bold leading-tight">
