@@ -26,4 +26,9 @@ pip install -e ".[dev]"
 
 ```bash
 uv run python -c "import fastapi; print(fastapi.__version__)"
+uv run pytest
 ```
+
+## AI graph
+
+Agent code lives under `app/ai/` (HTTP stays separate). Copy `.env.example` to `.env` and set `GEMINI_API_KEY` when calling Gemini; importing/building the graph stub does not require a key.
