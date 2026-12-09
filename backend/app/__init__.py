@@ -1,1 +1,0 @@
-"""BrandVoice backend application package."""

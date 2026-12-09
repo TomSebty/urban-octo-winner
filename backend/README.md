@@ -26,4 +26,7 @@ pip install -e ".[dev]"
 
 ```bash
 uv run python -c "import fastapi; print(fastapi.__version__)"
+uv run pytest
 ```
+
+Copy `.env.example` → `.env` and set `GEMINI_API_KEY` when calling Gemini. Graph import/build does not need a key.
