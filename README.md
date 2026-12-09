@@ -1,5 +1,50 @@
 # Project
 
+## Local database (Postgres 16 + pgvector)
+
+The database runs in Docker using the compose file at [`infra/docker-compose.yml`](infra/docker-compose.yml).
+
+Start it (from the repo root):
+
+```bash
+docker compose -f infra/docker-compose.yml up -d
+```
+
+Or from inside `infra/`:
+
+```bash
+cd infra
+docker compose up -d
+```
+
+Default connection settings:
+
+| Setting  | Value       |
+| -------- | ----------- |
+| Host     | `localhost` |
+| Port     | `5432`      |
+| User     | `app`       |
+| Password | `app`       |
+| Database | `app`       |
+
+Connection string: `postgresql://app:app@localhost:5432/app`
+
+These are development defaults only. Override any of them with the environment variables `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, and `POSTGRES_PORT`, either in your shell or in an `infra/.env` file.
+
+Data persists in the named volume `pgdata`. Useful commands:
+
+```bash
+docker compose -f infra/docker-compose.yml ps        # status / health
+docker compose -f infra/docker-compose.yml down      # stop (keeps data)
+docker compose -f infra/docker-compose.yml down -v   # stop and delete all data
+```
+
+The image ships the pgvector extension, but it must be enabled once per database:
+
+```sql
+CREATE EXTENSION IF NOT EXISTS vector;
+```
+
 ## Ideas
 
 - An app to manage a gym. Users can sign into classes, there are trainers, manager
