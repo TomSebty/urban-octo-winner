@@ -54,6 +54,8 @@ pydantic-core==2.50.5
     # via pydantic
 pygments==2.21.0
     # via pytest
+pyjwt==2.15.1
+    # via brandvoice-backend
 pytest==9.2.0
     # via brandvoice-backend
 python-dotenv==1.2.4
