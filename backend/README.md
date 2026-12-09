@@ -48,11 +48,3 @@ uv run uvicorn app.main:app --reload
 ```
 
 Check the database connection at <http://localhost:8000/health/db>.
-
-## Test
-
-```bash
-uv run pytest
-```
-
-Tests use a temporary SQLite database, so Postgres doesn't need to be running.
