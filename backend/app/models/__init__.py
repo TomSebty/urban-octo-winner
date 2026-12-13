@@ -1,0 +1,10 @@
+"""Database table models (SQLModel, `table=True`).
+
+Import every model module here, e.g. `from app.models.user import User`,
+so the table is registered on SQLModel.metadata and Alembic's
+`--autogenerate` can see it.
+"""
+
+from app.models.user import User
+
+__all__ = ["User"]
