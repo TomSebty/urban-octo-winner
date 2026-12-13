@@ -13,6 +13,12 @@ class GraphState(TypedDict, total=False):
     goal: str
     audience: str
     angles: list[str]
+    # Creator fields (#56).
+    rag_context: str
+    creator_temperature: float
+    text_post: dict
+    creator_raw_response: str
+
 
 
 def _passthrough(state: GraphState) -> GraphState:
