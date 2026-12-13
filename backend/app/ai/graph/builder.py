@@ -9,6 +9,7 @@ class GraphState(TypedDict, total=False):
     output: str
     # Researcher fields (#55).
     brief: str
+    brand: dict
     goal: str
     audience: str
     angles: list[str]
