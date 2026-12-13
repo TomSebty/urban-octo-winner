@@ -75,20 +75,22 @@ def get_current_user(
 CurrentUser = Annotated[User, Depends(get_current_user)]
 
 
-def require_roles(allowed: Sequence[Role]) -> Callable[..., TokenPayload]:
-    """Dependency factory: allow only callers whose role is in `allowed`."""
+def require_roles(allowed: Sequence[Role]) -> Callable[..., User]:
+    """Dependency factory: allow only users whose role is in `allowed`.
+
+    The role is read from the database (via `get_current_user`), not from
+    the token, so a role change or a deleted user takes effect immediately.
+    """
     allowed_roles = frozenset(allowed)
     if not allowed_roles:
         raise ValueError("require_roles needs at least one role.")
 
-    def check_role(
-        payload: Annotated[TokenPayload, Depends(get_token_payload)],
-    ) -> TokenPayload:
-        if payload.role not in allowed_roles:
+    def check_role(user: CurrentUser) -> User:
+        if user.role not in allowed_roles:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="You do not have permission to do this.",
             )
-        return payload
+        return user
 
     return check_role
