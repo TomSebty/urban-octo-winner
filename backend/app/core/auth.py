@@ -1,9 +1,9 @@
-"""FastAPI auth dependencies: read the Bearer token and enforce roles."""
+"""FastAPI auth dependencies: read the Bearer token, load the user, enforce roles."""
 
 from collections.abc import Callable, Sequence
 from typing import Annotated
 
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import ValidationError
 
@@ -12,6 +12,8 @@ from app.core.security import (
     TokenExpiredError,
     decode_access_token,
 )
+from app.db import SessionDep
+from app.models import User
 from app.schemas.auth import Role, TokenPayload
 
 # auto_error=False: we send our own 401 instead of FastAPI's default error.
@@ -45,6 +47,32 @@ def get_token_payload(
     except ValidationError:
         # Signed by us but with unexpected claims, e.g. an unknown role.
         raise _unauthorized("Invalid token.") from None
+
+
+def get_current_user(
+    request: Request,
+    payload: Annotated[TokenPayload, Depends(get_token_payload)],
+    session: SessionDep,
+) -> User:
+    """Return the logged-in user from the database, or raise 401.
+
+    Also stores it on `request.state.user` for code outside the route,
+    such as middleware or logging.
+    """
+    try:
+        user_id = payload.user_id
+    except ValueError:
+        # `sub` is not a number, so it can't be one of our user ids.
+        raise _unauthorized("Invalid token.") from None
+    user = session.get(User, user_id)
+    if user is None:
+        # The token is valid, but the user was deleted after it was issued.
+        raise _unauthorized("User no longer exists.")
+    request.state.user = user
+    return user
+
+
+CurrentUser = Annotated[User, Depends(get_current_user)]
 
 
 def require_roles(allowed: Sequence[Role]) -> Callable[..., TokenPayload]:
