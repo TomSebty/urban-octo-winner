@@ -82,4 +82,7 @@ uv run alembic downgrade -1   # undo the last migration
 uv run uvicorn app.main:app --reload
 ```
 
-Check the database connection at <http://localhost:8000/health/db>.
+Check that the API is up at <http://localhost:8000/health> (no database needed),
+and the database connection at <http://localhost:8000/health/db>.
+
+

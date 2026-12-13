@@ -1,4 +1,7 @@
+import os
+
 from fastapi import FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
@@ -6,6 +9,16 @@ from app.db import SessionDep
 from app.routes.auth import router as auth_router
 
 app = FastAPI(title="BrandVoice API")
+
+# Frontend addresses allowed to call the API from a browser (comma-separated).
+cors_origins = os.getenv("CORS_ORIGINS", "http://localhost:3000")
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[origin.strip() for origin in cors_origins.split(",")],
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
 app.include_router(auth_router)
 
 
@@ -16,4 +29,10 @@ def health_db(session: SessionDep) -> dict[str, str]:
         session.connection().execute(text("SELECT 1"))
     except SQLAlchemyError as exc:
         raise HTTPException(status_code=503, detail="Database unavailable") from exc
+    return {"status": "ok"}
+
+
+@app.get("/health")
+def health() -> dict[str, str]:
+    """Checks that the API is up. Does not touch the database."""
     return {"status": "ok"}
