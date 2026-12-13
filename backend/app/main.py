@@ -3,8 +3,10 @@ from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.db import SessionDep
+from app.routes.auth import router as auth_router
 
 app = FastAPI(title="BrandVoice API")
+app.include_router(auth_router)
 
 
 @app.get("/health/db")
