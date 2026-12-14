@@ -6,6 +6,7 @@ so the table is registered on SQLModel.metadata and Alembic's
 """
 
 from app.models.brand import Brand
+from app.models.past_post import PastPost
 from app.models.user import User
 
-__all__ = ["Brand", "User"]
+__all__ = ["Brand", "PastPost", "User"]

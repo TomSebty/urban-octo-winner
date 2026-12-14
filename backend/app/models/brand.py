@@ -7,6 +7,7 @@ from sqlalchemy import DateTime, func
 from sqlmodel import Field, Relationship, SQLModel
 
 if TYPE_CHECKING:
+    from app.models.past_post import PastPost
     from app.models.user import User
 
 
@@ -29,3 +30,13 @@ class Brand(SQLModel, table=True):
     )
 
     owner: "User" = Relationship(back_populates="brands")
+    past_posts: list["PastPost"] = Relationship(
+        back_populates="brand",
+        sa_relationship_kwargs={
+            # Deleting a brand deletes its past posts. Posts already loaded in
+            # the session are deleted by the ORM; the rest are removed by the
+            # database's ON DELETE CASCADE without loading them first.
+            "cascade": "all, delete-orphan",
+            "passive_deletes": True,
+        },
+    )
