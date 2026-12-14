@@ -5,6 +5,7 @@ so the table is registered on SQLModel.metadata and Alembic's
 `--autogenerate` can see it.
 """
 
+from app.models.brand import Brand
 from app.models.user import User
 
-__all__ = ["User"]
+__all__ = ["Brand", "User"]
