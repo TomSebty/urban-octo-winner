@@ -12,14 +12,16 @@ def test_text_post_output_rejects_empty_hook():
 
 def test_build_creator_prompt_includes_researcher_and_rag():
     prompt = build_creator_prompt(
-        brief="challah carousel",
+        brief="Friday challah for weekend family tables",
+        post_type="text",
         goal="pre-orders",
         audience="parents",
         angles=["warm kitchen", "Friday ritual"],
         brand={"tone": "cozy", "business_type": "bakery"},
         rag_context="Old post: Fresh loaves every Friday",
     )
-    assert "challah carousel" in prompt
+    assert "Friday challah for weekend family tables" in prompt
+    assert "Format: text" in prompt
     assert "pre-orders" in prompt
     assert "warm kitchen" in prompt
     assert "cozy" in prompt
@@ -29,6 +31,7 @@ def test_build_creator_prompt_includes_researcher_and_rag():
 def test_build_creator_prompt_allows_empty_rag():
     prompt = build_creator_prompt(
         brief="x",
+        post_type="text",
         goal="y",
         audience="z",
         angles=[],
@@ -36,6 +39,21 @@ def test_build_creator_prompt_allows_empty_rag():
         rag_context="",
     )
     assert "no past-post examples yet" in prompt
+
+
+def test_creator_node_rejects_non_text_post_type():
+    with pytest.raises(ValueError, match="only supports post_type='text'"):
+        creator_node(
+            {
+                "brief": "Friday challah",
+                "post_type": "carousel",
+                "goal": "x",
+                "audience": "y",
+                "angles": [],
+                "brand": {},
+            },
+            model=object(),
+        )
 
 
 class _FakeRaw:
@@ -63,7 +81,8 @@ class _FakeModel:
 def test_creator_node_fills_text_post_with_mocked_model():
     out = creator_node(
         {
-            "brief": "challah carousel",
+            "brief": "Friday challah for weekend family tables",
+            "post_type": "text",
             "goal": "drive pre-orders",
             "audience": "young parents",
             "angles": ["Friday ritual"],

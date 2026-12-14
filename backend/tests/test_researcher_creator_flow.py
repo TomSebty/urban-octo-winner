@@ -1,4 +1,4 @@
-"""Mocked end-to-end: Researcher output feeds Creator.
+"""Mocked end-to-end: Researcher output feeds Creator (text posts only).
 
 Run with ``pytest -s`` to print the intermediate and final payloads.
 """
@@ -14,7 +14,9 @@ class _ResearcherFake:
     def with_structured_output(self, _schema):
         return self
 
-    def invoke(self, _prompt: str) -> ResearcherOutput:
+    def invoke(self, prompt: str) -> ResearcherOutput:
+        assert "Format: text" in prompt
+        assert "Friday challah" in prompt
         return ResearcherOutput(
             goal="drive Friday pre-orders",
             audience="young parents nearby",
@@ -32,7 +34,7 @@ class _CreatorFake:
         return self
 
     def invoke(self, prompt: str):
-        # Prove Creator saw Researcher fields in the prompt.
+        assert "Format: text" in prompt
         assert "drive Friday pre-orders" in prompt
         assert "young parents nearby" in prompt
         assert "braiding ASMR" in prompt
@@ -46,16 +48,19 @@ class _CreatorFake:
         }
 
 
-def test_researcher_then_creator_mocked_flow():
-    brand = {"tone": "warm", "audience": "parents", "business_type": "bakery"}
-    start = {"brief": "carousel about challah", "brand": brand}
+def test_researcher_then_creator_mocked_text_flow():
+    start = {
+        "brief": "Friday challah for weekend family tables",
+        "post_type": "text",
+        "brand": {"tone": "warm", "audience": "parents", "business_type": "bakery"},
+    }
 
     researched = researcher_node(start, model=_ResearcherFake())
     state = {**start, **researched}
     print(
         "\nRESEARCHER\n"
         + json.dumps(
-            {k: state[k] for k in ("brief", "goal", "audience", "angles")},
+            {k: state[k] for k in ("brief", "post_type", "goal", "audience", "angles")},
             indent=2,
             ensure_ascii=False,
         )
@@ -68,6 +73,7 @@ def test_researcher_then_creator_mocked_flow():
         + json.dumps(final["text_post"], indent=2, ensure_ascii=False)
     )
 
+    assert final["post_type"] == "text"
     assert final["goal"] == "drive Friday pre-orders"
     assert final["angles"]
     TextPostOutput.model_validate(final["text_post"])

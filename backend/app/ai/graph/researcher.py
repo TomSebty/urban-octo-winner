@@ -8,7 +8,7 @@ from typing import Any
 from langchain_google_genai import ChatGoogleGenerativeAI
 from pydantic import BaseModel, Field
 
-from app.ai.graph.builder import GraphState
+from app.ai.graph.builder import GraphState, PostType
 
 
 class ResearcherOutput(BaseModel):
@@ -17,16 +17,22 @@ class ResearcherOutput(BaseModel):
     angles: list[str] = Field(description="2-5 short content angles")
 
 
-def build_researcher_prompt(brief: str, brand: dict[str, Any]) -> str:
+def build_researcher_prompt(
+    brief: str,
+    brand: dict[str, Any],
+    post_type: PostType = "text",
+) -> str:
     tone = brand.get("tone", "")
     audience = brand.get("audience", "")
     business_type = brand.get("business_type", "")
     return (
         "You plan social content for a brand.\n"
+        f"Format: {post_type}\n"
         f"Brand tone: {tone}\n"
         f"Brand audience: {audience}\n"
         f"Business type: {business_type}\n"
-        f"Brief: {brief}\n"
+        f"Content brief: {brief}\n"
+        "The brief describes the topic only; the format is given separately.\n"
         "Return the goal, the audience to speak to, and 2-5 short angles."
     )
 
@@ -38,11 +44,12 @@ def researcher_node(
 ) -> GraphState:
     brief = state.get("brief") or ""
     brand = state.get("brand") or {}
-    prompt = build_researcher_prompt(brief, brand)
+    post_type: PostType = state.get("post_type") or "text"
+    prompt = build_researcher_prompt(brief, brand, post_type)
 
-    # shortcut: injectable model so tests never need GEMINI_API_KEY
+    # shortcut: injectable model so unit tests never need GEMINI_API_KEY
     llm = model or ChatGoogleGenerativeAI(
-        model="gemini-2.0-flash",
+        model=os.getenv("GEMINI_MODEL", "gemini-3.8-flash"),
         temperature=0,
         api_key=os.getenv("GEMINI_API_KEY"),
     )

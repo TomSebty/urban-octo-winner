@@ -108,7 +108,8 @@ Pass a dict (LangGraph `GraphState`). Important keys:
 
 | Key | Who sets it | Meaning |
 | --- | --- | --- |
-| `brief` | API / caller | User request text |
+| `brief` | API / caller | What the content is about (topic only) |
+| `post_type` | API / caller | `text` \| `carousel` \| `image` \| `reel` (Creator supports **text** only for now) |
 | `brand` | API / caller | `{"tone", "audience", "business_type"}` (dict until BrandProfile DB) |
 | `goal`, `audience`, `angles` | Researcher | Plan for the post |
 | `rag_context` | caller (optional) | Past-post examples string; empty is fine until RAG (#50) |
@@ -122,7 +123,8 @@ from app.ai.graph import researcher_node, creator_node
 from app.schemas.text_post import TextPostOutput
 
 state = {
-    "brief": brief,
+    "brief": "Friday challah for weekend family tables",
+    "post_type": "text",
     "brand": {"tone": "...", "audience": "...", "business_type": "..."},
     "rag_context": "",  # wire retrieve_top_k later
 }
@@ -133,28 +135,17 @@ post = TextPostOutput.model_validate(state["text_post"])
 ```
 
 Do not pass a real Gemini client from the route — nodes read `GEMINI_API_KEY`.
+Optional: `GEMINI_MODEL` (default `gemini-3.8-flash`).
 For unit tests, pass `model=...` into the node (see `tests/test_researcher_creator_flow.py`).
 
 ### See flow output locally
 
 ```bash
-# mocked (prints Researcher + Creator results)
+# mocked (prints Researcher + Creator results; same every run)
 uv run pytest tests/test_researcher_creator_flow.py -s
 
-# live Gemini (needs GEMINI_API_KEY in .env)
-uv run python -c "
-from dotenv import load_dotenv; load_dotenv()
-from app.ai.graph import researcher_node, creator_node
-import json
-state = {
-  'brief': 'Instagram post about Friday challah',
-  'brand': {'tone': 'warm', 'audience': 'young parents', 'business_type': 'bakery'},
-}
-state = {**state, **researcher_node(state)}
-print('RESEARCHER', json.dumps({k: state[k] for k in ('goal','audience','angles')}, indent=2, ensure_ascii=False))
-state = {**state, **creator_node(state)}
-print('CREATOR', json.dumps(state['text_post'], indent=2, ensure_ascii=False))
-"
+# live Gemini (needs GEMINI_API_KEY in .env; output changes each run)
+RUN_LIVE_GEMINI=1 uv run pytest tests/test_live_text_flow.py -s
 ```
 
 

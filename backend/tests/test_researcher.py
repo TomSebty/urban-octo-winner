@@ -5,12 +5,14 @@ from app.ai.graph.researcher import (
 )
 
 
-def test_build_researcher_prompt_includes_brief_and_brand():
+def test_build_researcher_prompt_includes_brief_post_type_and_brand():
     prompt = build_researcher_prompt(
-        "carousel about challah",
+        "Friday challah for weekend family tables",
         {"tone": "warm", "audience": "parents", "business_type": "bakery"},
+        post_type="text",
     )
-    assert "carousel about challah" in prompt
+    assert "Friday challah for weekend family tables" in prompt
+    assert "Format: text" in prompt
     assert "warm" in prompt
     assert "parents" in prompt
     assert "bakery" in prompt
@@ -33,7 +35,8 @@ class _FakeModel:
 def test_researcher_node_fills_state_with_mocked_model():
     out = researcher_node(
         {
-            "brief": "carousel about challah",
+            "brief": "Friday challah for weekend family tables",
+            "post_type": "text",
             "brand": {"tone": "warm", "audience": "parents", "business_type": "bakery"},
         },
         model=_FakeModel(),

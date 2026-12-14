@@ -7,7 +7,7 @@ from typing import Any
 
 from langchain_google_genai import ChatGoogleGenerativeAI
 
-from app.ai.graph.builder import GraphState
+from app.ai.graph.builder import GraphState, PostType
 from app.schemas.text_post import TextPostOutput
 
 DEFAULT_CREATOR_TEMPERATURE = 0.7
@@ -23,6 +23,7 @@ def _creator_temperature() -> float:
 def build_creator_prompt(
     *,
     brief: str,
+    post_type: PostType,
     goal: str,
     audience: str,
     angles: list[str],
@@ -34,9 +35,10 @@ def build_creator_prompt(
     examples = rag_context.strip() or "(no past-post examples yet)"
     return (
         "Write one Instagram text post for this brand.\n"
+        f"Format: {post_type} (caption-style single post; not a carousel).\n"
         f"Brand tone: {brand.get('tone', '')}\n"
         f"Business type: {brand.get('business_type', '')}\n"
-        f"Brief: {brief}\n"
+        f"Content brief: {brief}\n"
         f"Goal: {goal}\n"
         f"Audience: {audience}\n"
         f"Angles:\n{angles_block}\n"
@@ -50,8 +52,14 @@ def creator_node(
     *,
     model: Any | None = None,
 ) -> GraphState:
+    post_type: PostType = state.get("post_type") or "text"
+    if post_type != "text":
+        # shortcut: carousel/image/reel creators come in later format tickets
+        raise ValueError(f"creator_node only supports post_type='text' for now, got {post_type!r}")
+
     prompt = build_creator_prompt(
         brief=state.get("brief") or "",
+        post_type=post_type,
         goal=state.get("goal") or "",
         audience=state.get("audience") or "",
         angles=list(state.get("angles") or []),
@@ -62,9 +70,9 @@ def creator_node(
     if temperature is None:
         temperature = _creator_temperature()
 
-    # shortcut: injectable model so tests never need GEMINI_API_KEY
+    # shortcut: injectable model so unit tests never need GEMINI_API_KEY
     llm = model or ChatGoogleGenerativeAI(
-        model="gemini-2.0-flash",
+        model=os.getenv("GEMINI_MODEL", "gemini-3.8-flash"),
         temperature=temperature,
         api_key=os.getenv("GEMINI_API_KEY"),
     )
