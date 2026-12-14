@@ -5,9 +5,8 @@ from __future__ import annotations
 import os
 from typing import Any
 
-from langchain_google_genai import ChatGoogleGenerativeAI
-
 from app.ai.graph.builder import GraphState, PostType
+from app.ai.graph.llm import call_with_timeout, make_gemini
 from app.schemas.text_post import TextPostOutput
 
 DEFAULT_CREATOR_TEMPERATURE = 0.7
@@ -71,12 +70,9 @@ def creator_node(
         temperature = _creator_temperature()
 
     # shortcut: injectable model so unit tests never need GEMINI_API_KEY
-    llm = model or ChatGoogleGenerativeAI(
-        model=os.getenv("GEMINI_MODEL", "gemini-3.8-flash"),
-        temperature=temperature,
-        api_key=os.getenv("GEMINI_API_KEY"),
-    )
-    payload = llm.with_structured_output(TextPostOutput, include_raw=True).invoke(prompt)
+    llm = model or make_gemini(temperature=temperature)
+    structured = llm.with_structured_output(TextPostOutput, include_raw=True)
+    payload = call_with_timeout(lambda: structured.invoke(prompt))
 
     if isinstance(payload, dict) and "parsed" in payload:
         parsed: TextPostOutput = payload["parsed"]

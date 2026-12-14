@@ -2,13 +2,12 @@
 
 from __future__ import annotations
 
-import os
 from typing import Any
 
-from langchain_google_genai import ChatGoogleGenerativeAI
 from pydantic import BaseModel, Field
 
 from app.ai.graph.builder import GraphState, PostType
+from app.ai.graph.llm import call_with_timeout, make_gemini
 
 
 class ResearcherOutput(BaseModel):
@@ -48,12 +47,9 @@ def researcher_node(
     prompt = build_researcher_prompt(brief, brand, post_type)
 
     # shortcut: injectable model so unit tests never need GEMINI_API_KEY
-    llm = model or ChatGoogleGenerativeAI(
-        model=os.getenv("GEMINI_MODEL", "gemini-3.8-flash"),
-        temperature=0,
-        api_key=os.getenv("GEMINI_API_KEY"),
-    )
-    result = llm.with_structured_output(ResearcherOutput).invoke(prompt)
+    llm = model or make_gemini(temperature=0)
+    structured = llm.with_structured_output(ResearcherOutput)
+    result = call_with_timeout(lambda: structured.invoke(prompt))
     return {
         "goal": result.goal,
         "audience": result.audience,

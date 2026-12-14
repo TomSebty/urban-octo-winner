@@ -1,6 +1,5 @@
 """Live Gemini text flow. Opt-in only.
 
-  # Windows Git Bash / PowerShell
   RUN_LIVE_GEMINI=1 py -3.10 -m uv run pytest tests/test_live_text_flow.py -s
 """
 
@@ -8,6 +7,7 @@ from __future__ import annotations
 
 import json
 import os
+import time
 
 import pytest
 from dotenv import load_dotenv
@@ -16,6 +16,8 @@ from app.ai.graph import creator_node, researcher_node
 from app.schemas.text_post import TextPostOutput
 
 load_dotenv()
+# Avoid LangSmith trying to phone home during local live runs.
+os.environ.setdefault("LANGCHAIN_TRACING_V2", "false")
 
 
 @pytest.mark.integration
@@ -36,7 +38,10 @@ def test_live_researcher_then_creator_text_post():
         "rag_context": "",
     }
 
+    print("\ncalling researcher (timeout ~30s)...", flush=True)
+    t0 = time.perf_counter()
     state = {**state, **researcher_node(state)}
+    print(f"researcher done in {time.perf_counter() - t0:.1f}s", flush=True)
     print(
         "\nLIVE RESEARCHER\n"
         + json.dumps(
@@ -47,7 +52,10 @@ def test_live_researcher_then_creator_text_post():
         flush=True,
     )
 
+    print("\ncalling creator (timeout ~30s)...", flush=True)
+    t1 = time.perf_counter()
     state = {**state, **creator_node(state)}
+    print(f"creator done in {time.perf_counter() - t1:.1f}s", flush=True)
     print(
         "\nLIVE CREATOR\n"
         + json.dumps(state["text_post"], indent=2, ensure_ascii=False),
