@@ -1,4 +1,9 @@
-"""Mocked end-to-end: Researcher output feeds Creator."""
+"""Mocked end-to-end: Researcher output feeds Creator.
+
+Run with ``pytest -s`` to print the intermediate and final payloads.
+"""
+
+import json
 
 from app.ai.graph.creator import creator_node
 from app.ai.graph.researcher import ResearcherOutput, researcher_node
@@ -47,9 +52,21 @@ def test_researcher_then_creator_mocked_flow():
 
     researched = researcher_node(start, model=_ResearcherFake())
     state = {**start, **researched}
+    print(
+        "\nRESEARCHER\n"
+        + json.dumps(
+            {k: state[k] for k in ("brief", "goal", "audience", "angles")},
+            indent=2,
+            ensure_ascii=False,
+        )
+    )
 
     created = creator_node(state, model=_CreatorFake())
     final = {**state, **created}
+    print(
+        "\nCREATOR\n"
+        + json.dumps(final["text_post"], indent=2, ensure_ascii=False)
+    )
 
     assert final["goal"] == "drive Friday pre-orders"
     assert final["angles"]
