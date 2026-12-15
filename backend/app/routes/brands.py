@@ -28,6 +28,11 @@ class BrandCreated(BaseModel):
     id: int
 
 
+class BrandSummary(BaseModel):
+    id: int
+    name: str
+
+
 class BrandProfile(BaseModel):
     id: int
     name: str
@@ -35,6 +40,8 @@ class BrandProfile(BaseModel):
     tone: str | None
     audience: str | None
     banned_words: list[str]
+    # True for the owner or an admin, so the screen knows to show Save.
+    can_edit: bool
 
 
 class BrandProfileUpdate(BaseModel):
@@ -83,7 +90,7 @@ def _get_brand_for_member(brand_id: int, user: User, session: SessionDep) -> Bra
     return brand
 
 
-def _profile(brand: Brand) -> BrandProfile:
+def _profile(brand: Brand, user: User) -> BrandProfile:
     return BrandProfile(
         id=brand.id,
         name=brand.name,
@@ -91,7 +98,20 @@ def _profile(brand: Brand) -> BrandProfile:
         tone=brand.tone,
         audience=brand.audience,
         banned_words=sorted(w.word for w in brand.banned_words),
+        can_edit=_is_owner(user, brand),
     )
+
+
+@router.get("")
+def list_my_brands(user: CurrentUser, session: SessionDep) -> list[BrandSummary]:
+    """Brands the current user owns or is a member of, oldest first."""
+    member_of = select(UserBrandMembership.brand_id).where(UserBrandMembership.user_id == user.id)
+    brands = session.exec(
+        select(Brand)
+        .where((Brand.owner_user_id == user.id) | Brand.id.in_(member_of))
+        .order_by(Brand.id)
+    ).all()
+    return [BrandSummary(id=b.id, name=b.name) for b in brands]
 
 
 @router.post("", status_code=status.HTTP_201_CREATED)
@@ -109,7 +129,7 @@ def create_brand(body: BrandCreate, user: CurrentUser, session: SessionDep) -> B
 @router.get("/{brand_id}/profile")
 def get_brand_profile(brand_id: int, user: CurrentUser, session: SessionDep) -> BrandProfile:
     """The brand's voice settings and banned words, for anyone on the brand."""
-    return _profile(_get_brand_for_member(brand_id, user, session))
+    return _profile(_get_brand_for_member(brand_id, user, session), user)
 
 
 @router.put("/{brand_id}/profile")
@@ -131,4 +151,4 @@ def update_brand_profile(
     session.add_all(BannedWord(brand_id=brand_id, word=w) for w in body.banned_words)
     session.commit()
     session.refresh(brand)
-    return _profile(brand)
+    return _profile(brand, user)

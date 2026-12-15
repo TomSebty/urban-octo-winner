@@ -139,5 +139,25 @@ def test_outsider_gets_403_and_missing_brand_404(client, session, brand):
     assert client.get("/brands/999/profile", headers=auth(stranger)).status_code == 404
 
 
+def test_list_my_brands_shows_owned_and_member_brands_only(client, session, owner, brand):
+    creator = make_user(session, "c@example.com", Role.CREATOR)
+    other_owner = make_user(session, "o2@example.com", Role.OWNER)
+    session.add(Brand(name="Not mine", owner_user_id=other_owner.id))
+    session.add(UserBrandMembership(user_id=creator.id, brand_id=brand.id))
+    session.commit()
+
+    assert client.get("/brands", headers=auth(owner)).json() == [{"id": brand.id, "name": "Cafe Dana"}]
+    assert client.get("/brands", headers=auth(creator)).json() == [{"id": brand.id, "name": "Cafe Dana"}]
+
+
+def test_can_edit_is_true_for_owner_only(client, session, owner, brand):
+    creator = make_user(session, "c@example.com", Role.CREATOR)
+    session.add(UserBrandMembership(user_id=creator.id, brand_id=brand.id))
+    session.commit()
+
+    assert client.get(f"/brands/{brand.id}/profile", headers=auth(owner)).json()["can_edit"] is True
+    assert client.get(f"/brands/{brand.id}/profile", headers=auth(creator)).json()["can_edit"] is False
+
+
 def test_no_token_is_401(client, brand):
     assert client.get(f"/brands/{brand.id}/profile").status_code == 401
