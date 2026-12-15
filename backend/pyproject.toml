@@ -36,3 +36,6 @@ packages = ["app"]
 [tool.pytest.ini_options]
 pythonpath = ["."]
 testpaths = ["tests"]
+markers = [
+    "integration: hits live external APIs (Gemini); run with RUN_LIVE_GEMINI=1",
+]

@@ -85,4 +85,68 @@ uv run uvicorn app.main:app --reload
 Check that the API is up at <http://localhost:8000/health> (no database needed),
 and the database connection at <http://localhost:8000/health/db>.
 
+## AI agents (Researcher → Creator)
+
+There is **no HTTP generate route yet** (#57 / #58). Backend routes should call the
+nodes in `app/ai/graph/` directly (keep HTTP thin).
+
+### Env
+
+Copy `.env.example` → `.env` and set:
+
+```env
+GEMINI_API_KEY=...
+# optional
+# CREATOR_TEMPERATURE=0.7
+```
+
+Tests mock the model and do **not** need a key. Live calls do.
+
+### State contract
+
+Pass a dict (LangGraph `GraphState`). Important keys:
+
+| Key | Who sets it | Meaning |
+| --- | --- | --- |
+| `brief` | API / caller | What the content is about (topic only) |
+| `post_type` | API / caller | `text` \| `carousel` \| `image` \| `reel` (Creator supports **text** only for now) |
+| `brand` | API / caller | `{"tone", "audience", "business_type"}` (dict until BrandProfile DB) |
+| `goal`, `audience`, `angles` | Researcher | Plan for the post |
+| `rag_context` | caller (optional) | Past-post examples string; empty is fine until RAG (#50) |
+| `text_post` | Creator | `{"hook", "body", "cta"}` — see `TextPostOutput` |
+| `creator_raw_response` | Creator | Raw model text for debug |
+
+### Call pattern (route / service)
+
+```python
+from app.ai.graph import researcher_node, creator_node
+from app.schemas.text_post import TextPostOutput
+
+state = {
+    "brief": "Friday challah for weekend family tables",
+    "post_type": "text",
+    "brand": {"tone": "...", "audience": "...", "business_type": "..."},
+    "rag_context": "",  # wire retrieve_top_k later
+}
+state = {**state, **researcher_node(state)}
+state = {**state, **creator_node(state)}
+post = TextPostOutput.model_validate(state["text_post"])
+# return post.model_dump() from your endpoint
+```
+
+Do not pass a real Gemini client from the route — nodes read `GEMINI_API_KEY`.
+Optional: `GEMINI_MODEL` (default `gemini-3.5-flash-lite`), `GEMINI_TIMEOUT` (default `45` seconds),
+`GEMINI_MAX_RETRIES` (default `0`), `GEMINI_PREFER_IPV4` (default on for Windows). Live calls abort if Google does not answer in time.
+For unit tests, pass `model=...` into the node (see `tests/test_researcher_creator_flow.py`).
+
+### See flow output locally
+
+```bash
+# mocked (prints Researcher + Creator results; same every run)
+uv run pytest tests/test_researcher_creator_flow.py -s
+
+# live Gemini (needs GEMINI_API_KEY in .env; output changes each run)
+RUN_LIVE_GEMINI=1 uv run pytest tests/test_live_text_flow.py -s
+```
+
 
