@@ -135,8 +135,8 @@ post = TextPostOutput.model_validate(state["text_post"])
 ```
 
 Do not pass a real Gemini client from the route — nodes read `GEMINI_API_KEY`.
-Optional: `GEMINI_MODEL` (default `gemini-3.8-flash`), `GEMINI_TIMEOUT` (default `30` seconds),
-`GEMINI_MAX_RETRIES` (default `0`). Live calls abort if Google does not answer in time.
+Optional: `GEMINI_MODEL` (default `gemini-3.5-flash-lite`), `GEMINI_TIMEOUT` (default `45` seconds),
+`GEMINI_MAX_RETRIES` (default `0`), `GEMINI_PREFER_IPV4` (default on for Windows). Live calls abort if Google does not answer in time.
 For unit tests, pass `model=...` into the node (see `tests/test_researcher_creator_flow.py`).
 
 ### See flow output locally

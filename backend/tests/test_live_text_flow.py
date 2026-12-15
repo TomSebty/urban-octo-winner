@@ -38,7 +38,7 @@ def test_live_researcher_then_creator_text_post():
         "rag_context": "",
     }
 
-    print("\ncalling researcher (timeout ~30s)...", flush=True)
+    print("\ncalling researcher...", flush=True)
     t0 = time.perf_counter()
     state = {**state, **researcher_node(state)}
     print(f"researcher done in {time.perf_counter() - t0:.1f}s", flush=True)
@@ -52,7 +52,7 @@ def test_live_researcher_then_creator_text_post():
         flush=True,
     )
 
-    print("\ncalling creator (timeout ~30s)...", flush=True)
+    print("\ncalling creator...", flush=True)
     t1 = time.perf_counter()
     state = {**state, **creator_node(state)}
     print(f"creator done in {time.perf_counter() - t1:.1f}s", flush=True)
