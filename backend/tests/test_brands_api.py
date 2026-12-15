@@ -1,0 +1,143 @@
+"""Tests for POST /brands and GET/PUT /brands/{id}/profile, with an in-memory SQLite DB."""
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import event
+from sqlalchemy.pool import StaticPool
+from sqlmodel import Session, SQLModel, create_engine
+
+from app.core.security import create_access_token
+from app.db import get_session
+from app.main import app
+from app.models import Brand, User, UserBrandMembership
+from app.schemas.auth import Role
+
+SECRET = "test-secret-that-is-at-least-32-bytes-long"
+
+
+@pytest.fixture(autouse=True)
+def jwt_secret(monkeypatch):
+    monkeypatch.setenv("JWT_SECRET", SECRET)
+
+
+@pytest.fixture
+def session():
+    engine = create_engine(
+        "sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool
+    )
+
+    @event.listens_for(engine, "connect")
+    def enable_foreign_keys(dbapi_connection, _record):
+        dbapi_connection.execute("PRAGMA foreign_keys=ON")
+
+    SQLModel.metadata.create_all(engine)
+    with Session(engine) as session:
+        yield session
+
+
+@pytest.fixture
+def client(session):
+    app.dependency_overrides[get_session] = lambda: session
+    yield TestClient(app)
+    app.dependency_overrides.clear()
+
+
+def make_user(session, email: str, role: Role) -> User:
+    user = User(email=email, hashed_password="x", role=role)
+    session.add(user)
+    session.commit()
+    session.refresh(user)
+    return user
+
+
+def auth(user: User) -> dict[str, str]:
+    return {"Authorization": f"Bearer {create_access_token(user.id, user.role)}"}
+
+
+@pytest.fixture
+def owner(session):
+    return make_user(session, "owner@example.com", Role.OWNER)
+
+
+@pytest.fixture
+def brand(session, owner):
+    brand = Brand(name="Cafe Dana", owner_user_id=owner.id)
+    session.add(brand)
+    session.commit()
+    session.refresh(brand)
+    return brand
+
+
+PROFILE = {
+    "business_type": "Bakery",
+    "tone": "Warm and playful",
+    "audience": "Young families",
+    "banned_words": ["cheap", " זול ", "cheap", ""],
+}
+
+
+def test_owner_creates_brand_with_empty_profile(client, owner):
+    response = client.post("/brands", json={"name": "  My Bakery "}, headers=auth(owner))
+    assert response.status_code == 201
+    brand_id = response.json()["id"]
+
+    profile = client.get(f"/brands/{brand_id}/profile", headers=auth(owner)).json()
+    assert profile["name"] == "My Bakery"
+    assert profile["tone"] is None
+    assert profile["banned_words"] == []
+
+
+def test_creator_cannot_create_brand(client, session):
+    creator = make_user(session, "c@example.com", Role.CREATOR)
+    response = client.post("/brands", json={"name": "X"}, headers=auth(creator))
+    assert response.status_code == 403
+
+
+@pytest.mark.parametrize("name", ["", "   ", "x" * 101])
+def test_brand_name_is_validated(client, owner, name):
+    response = client.post("/brands", json={"name": name}, headers=auth(owner))
+    assert response.status_code == 422
+
+
+def test_owner_updates_profile_and_it_persists(client, owner, brand):
+    response = client.put(f"/brands/{brand.id}/profile", json=PROFILE, headers=auth(owner))
+    assert response.status_code == 200
+
+    profile = client.get(f"/brands/{brand.id}/profile", headers=auth(owner)).json()
+    assert profile["tone"] == "Warm and playful"
+    assert profile["banned_words"] == sorted(["cheap", "זול"])
+
+
+def test_update_replaces_banned_words_even_when_one_repeats(client, owner, brand):
+    client.put(f"/brands/{brand.id}/profile", json=PROFILE, headers=auth(owner))
+    new = {**PROFILE, "banned_words": ["cheap", "sale"]}
+    response = client.put(f"/brands/{brand.id}/profile", json=new, headers=auth(owner))
+    assert response.status_code == 200
+    assert response.json()["banned_words"] == ["cheap", "sale"]
+
+
+def test_empty_tone_is_rejected(client, owner, brand):
+    response = client.put(
+        f"/brands/{brand.id}/profile", json={**PROFILE, "tone": "  "}, headers=auth(owner)
+    )
+    assert response.status_code == 422
+
+
+def test_member_creator_can_read_but_not_update(client, session, brand):
+    creator = make_user(session, "c@example.com", Role.CREATOR)
+    session.add(UserBrandMembership(user_id=creator.id, brand_id=brand.id))
+    session.commit()
+
+    assert client.get(f"/brands/{brand.id}/profile", headers=auth(creator)).status_code == 200
+    response = client.put(f"/brands/{brand.id}/profile", json=PROFILE, headers=auth(creator))
+    assert response.status_code == 403
+
+
+def test_outsider_gets_403_and_missing_brand_404(client, session, brand):
+    stranger = make_user(session, "s@example.com", Role.OWNER)
+    assert client.get(f"/brands/{brand.id}/profile", headers=auth(stranger)).status_code == 403
+    assert client.get("/brands/999/profile", headers=auth(stranger)).status_code == 404
+
+
+def test_no_token_is_401(client, brand):
+    assert client.get(f"/brands/{brand.id}/profile").status_code == 401

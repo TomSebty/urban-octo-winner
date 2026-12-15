@@ -7,7 +7,8 @@ so the table is registered on SQLModel.metadata and Alembic's
 
 from app.models.banned_word import BannedWord
 from app.models.brand import Brand
+from app.models.brand_membership import UserBrandMembership
 from app.models.past_post import PastPost
 from app.models.user import User
 
-__all__ = ["BannedWord", "Brand", "PastPost", "User"]
+__all__ = ["BannedWord", "Brand", "PastPost", "User", "UserBrandMembership"]

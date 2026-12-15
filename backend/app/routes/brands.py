@@ -1,0 +1,134 @@
+"""Brand routes: create a brand (#39), read (#37) and update (#38) its profile."""
+
+from fastapi import APIRouter, HTTPException, status
+from pydantic import BaseModel, Field, field_validator
+from sqlmodel import delete, select
+
+from app.core.auth import CurrentUser
+from app.db import SessionDep
+from app.models import BannedWord, Brand, User, UserBrandMembership
+from app.schemas.auth import Role
+
+router = APIRouter(prefix="/brands", tags=["brands"])
+
+
+class BrandCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=100)
+
+    @field_validator("name")
+    @classmethod
+    def strip_name(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("Name must not be empty.")
+        return value
+
+
+class BrandCreated(BaseModel):
+    id: int
+
+
+class BrandProfile(BaseModel):
+    id: int
+    name: str
+    business_type: str | None
+    tone: str | None
+    audience: str | None
+    banned_words: list[str]
+
+
+class BrandProfileUpdate(BaseModel):
+    business_type: str | None = Field(default=None, max_length=100)
+    tone: str
+    audience: str | None = None
+    banned_words: list[str] = Field(default_factory=list)
+
+    @field_validator("tone")
+    @classmethod
+    def tone_not_empty(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("Tone must not be empty.")
+        return value
+
+    @field_validator("banned_words")
+    @classmethod
+    def clean_words(cls, words: list[str]) -> list[str]:
+        # Trim, drop empty ones and duplicates, keep the order the owner typed.
+        cleaned = dict.fromkeys(w.strip() for w in words if w.strip())
+        if any(len(w) > 100 for w in cleaned):
+            raise ValueError("Each banned word must be at most 100 characters.")
+        return list(cleaned)
+
+
+def _is_owner(user: User, brand: Brand) -> bool:
+    return user.role == Role.ADMIN or brand.owner_user_id == user.id
+
+
+def _get_brand_for_member(brand_id: int, user: User, session: SessionDep) -> Brand:
+    """The brand, if the user may see it: admin, its owner, or a member. Else 404/403."""
+    brand = session.get(Brand, brand_id)
+    if brand is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Brand not found.")
+    if _is_owner(user, brand):
+        return brand
+    is_member = session.exec(
+        select(UserBrandMembership).where(
+            UserBrandMembership.user_id == user.id,
+            UserBrandMembership.brand_id == brand_id,
+        )
+    ).first()
+    if is_member is None:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, detail="You do not have access to this brand.")
+    return brand
+
+
+def _profile(brand: Brand) -> BrandProfile:
+    return BrandProfile(
+        id=brand.id,
+        name=brand.name,
+        business_type=brand.business_type,
+        tone=brand.tone,
+        audience=brand.audience,
+        banned_words=sorted(w.word for w in brand.banned_words),
+    )
+
+
+@router.post("", status_code=status.HTTP_201_CREATED)
+def create_brand(body: BrandCreate, user: CurrentUser, session: SessionDep) -> BrandCreated:
+    """Create a brand owned by the current user. Its profile starts empty."""
+    if user.role not in (Role.OWNER, Role.ADMIN):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, detail="Only brand owners can create brands.")
+    brand = Brand(name=body.name, owner_user_id=user.id)
+    session.add(brand)
+    session.commit()
+    session.refresh(brand)
+    return BrandCreated(id=brand.id)
+
+
+@router.get("/{brand_id}/profile")
+def get_brand_profile(brand_id: int, user: CurrentUser, session: SessionDep) -> BrandProfile:
+    """The brand's voice settings and banned words, for anyone on the brand."""
+    return _profile(_get_brand_for_member(brand_id, user, session))
+
+
+@router.put("/{brand_id}/profile")
+def update_brand_profile(
+    brand_id: int, body: BrandProfileUpdate, user: CurrentUser, session: SessionDep
+) -> BrandProfile:
+    """Replace the brand's voice settings and banned words. Owner (or admin) only."""
+    brand = _get_brand_for_member(brand_id, user, session)
+    if not _is_owner(user, brand):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, detail="Only the brand owner can edit the profile.")
+
+    brand.business_type = body.business_type
+    brand.tone = body.tone
+    brand.audience = body.audience
+    # Delete first and flush, so re-adding a word that was already there
+    # doesn't hit the unique constraint. One commit keeps it all-or-nothing.
+    session.exec(delete(BannedWord).where(BannedWord.brand_id == brand_id))
+    session.flush()
+    session.add_all(BannedWord(brand_id=brand_id, word=w) for w in body.banned_words)
+    session.commit()
+    session.refresh(brand)
+    return _profile(brand)
