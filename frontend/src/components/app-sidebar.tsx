@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { FileText, LogOut, Plus, Settings, Store } from "lucide-react";
 import { BrandLogo } from "@/components/brand-logo";
+import { clearAccessToken } from "@/lib/auth-storage";
 
 const navItems = [
   { href: "/library", label: "ספריית התוכן", icon: FileText },
@@ -49,7 +50,7 @@ export function AppSidebar() {
           <span className="font-semibold">דנה כהן</span>
           <span className="text-background/60">dana@bakery.co.il</span>
         </div>
-        <Link href="/login" aria-label="התנתקות" className="rounded-lg p-2 hover:bg-background/10">
+        <Link href="/login" onClick={clearAccessToken} aria-label="התנתקות" className="rounded-lg p-2 hover:bg-background/10">
           <LogOut className="size-5" />
         </Link>
       </div>
