@@ -1,4 +1,5 @@
-"""Brand routes: create a brand (#39), read (#37) and update (#38) its profile, list its posts (#61)."""
+"""Brand routes: create a brand (#39), read (#37) and update (#38) its profile, list its posts (#61),
+generate a text post (#58)."""
 
 from datetime import date, datetime, time, timedelta, timezone
 from typing import Any
@@ -7,10 +8,12 @@ from fastapi import APIRouter, HTTPException, Query, status
 from pydantic import BaseModel, Field, field_validator
 from sqlmodel import delete, select
 
+from app.ai.graph.builder import run_text_post_pipeline
 from app.core.auth import CurrentUser
 from app.db import SessionDep
 from app.models import BannedWord, Brand, ContentPost, PostFormat, PostStatus, User, UserBrandMembership
 from app.schemas.auth import Role
+from app.schemas.text_post import TextPostOutput
 
 router = APIRouter(prefix="/brands", tags=["brands"])
 
@@ -195,3 +198,45 @@ def list_brand_posts(
         query.order_by(ContentPost.updated_at.desc(), ContentPost.id.desc()).offset(offset).limit(limit)
     ).all()
     return [PostSummary.model_validate(p, from_attributes=True) for p in posts]
+
+
+class GenerateTextRequest(BaseModel):
+    brief: str = Field(min_length=1, max_length=2000)
+
+    @field_validator("brief")
+    @classmethod
+    def strip_brief(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("Brief must not be empty.")
+        return value
+
+
+class GeneratedPost(BaseModel):
+    id: int
+    text_post: TextPostOutput
+
+
+@router.post("/{brand_id}/generate/text", status_code=status.HTTP_201_CREATED)
+def generate_text_post(
+    brand_id: int, body: GenerateTextRequest, user: CurrentUser, session: SessionDep
+) -> GeneratedPost:
+    """Run Researcher -> Creator on the brief and save the result as a draft. Any brand member may generate."""
+    brand = _get_brand_for_member(brand_id, user, session)
+    brand_info = {
+        "name": brand.name,
+        "business_type": brand.business_type or "",
+        "tone": brand.tone or "",
+        "audience": brand.audience or "",
+    }
+    try:
+        # shortcut: runs inside the request (up to ~2x GEMINI_TIMEOUT); move to a background job if users wait too long.
+        text_post = run_text_post_pipeline(body.brief, brand_info)
+    except TimeoutError:
+        raise HTTPException(status.HTTP_504_GATEWAY_TIMEOUT, detail="The AI did not answer in time. Try again.")
+
+    post = ContentPost(brand_id=brand.id, author_id=user.id, title=text_post["hook"][:200], body_json=text_post)
+    session.add(post)
+    session.commit()
+    session.refresh(post)
+    return GeneratedPost(id=post.id, text_post=text_post)
