@@ -1,12 +1,15 @@
-"""Brand routes: create a brand (#39), read (#37) and update (#38) its profile."""
+"""Brand routes: create a brand (#39), read (#37) and update (#38) its profile, list its posts (#61)."""
 
-from fastapi import APIRouter, HTTPException, status
+from datetime import date, datetime, time, timedelta, timezone
+from typing import Any
+
+from fastapi import APIRouter, HTTPException, Query, status
 from pydantic import BaseModel, Field, field_validator
 from sqlmodel import delete, select
 
 from app.core.auth import CurrentUser
 from app.db import SessionDep
-from app.models import BannedWord, Brand, User, UserBrandMembership
+from app.models import BannedWord, Brand, ContentPost, PostFormat, PostStatus, User, UserBrandMembership
 from app.schemas.auth import Role
 
 router = APIRouter(prefix="/brands", tags=["brands"])
@@ -152,3 +155,43 @@ def update_brand_profile(
     session.commit()
     session.refresh(brand)
     return _profile(brand, user)
+
+
+class PostSummary(BaseModel):
+    id: int
+    title: str
+    format: PostFormat
+    status: PostStatus
+    body_json: dict[str, Any]
+    created_at: datetime
+    updated_at: datetime
+
+
+def _start_of(day: date) -> datetime:
+    return datetime.combine(day, time.min, tzinfo=timezone.utc)
+
+
+@router.get("/{brand_id}/posts")
+def list_brand_posts(
+    brand_id: int,
+    user: CurrentUser,
+    session: SessionDep,
+    status_filter: PostStatus | None = Query(default=None, alias="status"),
+    date_from: date | None = None,
+    date_to: date | None = None,
+    limit: int = Query(default=20, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+) -> list[PostSummary]:
+    """The brand's posts, last updated first. Dates filter on creation day (UTC), both ends included."""
+    _get_brand_for_member(brand_id, user, session)
+    query = select(ContentPost).where(ContentPost.brand_id == brand_id)
+    if status_filter is not None:
+        query = query.where(ContentPost.status == status_filter)
+    if date_from is not None:
+        query = query.where(ContentPost.created_at >= _start_of(date_from))
+    if date_to is not None:
+        query = query.where(ContentPost.created_at < _start_of(date_to + timedelta(days=1)))
+    posts = session.exec(
+        query.order_by(ContentPost.updated_at.desc(), ContentPost.id.desc()).offset(offset).limit(limit)
+    ).all()
+    return [PostSummary.model_validate(p, from_attributes=True) for p in posts]

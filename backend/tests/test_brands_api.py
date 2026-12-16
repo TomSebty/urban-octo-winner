@@ -1,4 +1,6 @@
-"""Tests for POST /brands and GET/PUT /brands/{id}/profile, with an in-memory SQLite DB."""
+"""Tests for the brand routes (create, profile, posts list), with an in-memory SQLite DB."""
+
+from datetime import datetime, timezone
 
 import pytest
 from fastapi.testclient import TestClient
@@ -9,7 +11,7 @@ from sqlmodel import Session, SQLModel, create_engine
 from app.core.security import create_access_token
 from app.db import get_session
 from app.main import app
-from app.models import Brand, User, UserBrandMembership
+from app.models import Brand, ContentPost, PostStatus, User, UserBrandMembership
 from app.schemas.auth import Role
 
 SECRET = "test-secret-that-is-at-least-32-bytes-long"
@@ -161,3 +163,34 @@ def test_can_edit_is_true_for_owner_only(client, session, owner, brand):
 
 def test_no_token_is_401(client, brand):
     assert client.get(f"/brands/{brand.id}/profile").status_code == 401
+
+def add_post(session, brand, title, status=PostStatus.DRAFT, created="2026-12-01", updated="2026-12-01"):
+    post = ContentPost(
+        brand_id=brand.id,
+        title=title,
+        status=status,
+        body_json={"hook": "h", "body": "b", "cta": "c"},
+        created_at=datetime.fromisoformat(created).replace(tzinfo=timezone.utc),
+        updated_at=datetime.fromisoformat(updated).replace(tzinfo=timezone.utc),
+    )
+    session.add(post)
+    session.commit()
+
+
+def test_posts_list_newest_update_first_with_filters(client, session, owner, brand):
+    add_post(session, brand, "old", created="2026-11-01", updated="2026-11-01")
+    add_post(session, brand, "approved", status=PostStatus.APPROVED, created="2026-12-02", updated="2026-12-05")
+    add_post(session, brand, "recent", created="2026-12-03", updated="2026-12-04")
+
+    titles = lambda r: [p["title"] for p in r.json()]
+    url = f"/brands/{brand.id}/posts"
+    assert titles(client.get(url, headers=auth(owner))) == ["approved", "recent", "old"]
+    assert titles(client.get(url, params={"status": "draft"}, headers=auth(owner))) == ["recent", "old"]
+    # date_to is inclusive: a post created on 2026-12-02 counts.
+    assert titles(client.get(url, params={"date_from": "2026-12-01", "date_to": "2026-12-02"}, headers=auth(owner))) == ["approved"]
+    assert titles(client.get(url, params={"limit": 1, "offset": 1}, headers=auth(owner))) == ["recent"]
+
+
+def test_posts_list_is_for_brand_members_only(client, session, brand):
+    outsider = make_user(session, "outsider@example.com", Role.CREATOR)
+    assert client.get(f"/brands/{brand.id}/posts", headers=auth(outsider)).status_code == 403
