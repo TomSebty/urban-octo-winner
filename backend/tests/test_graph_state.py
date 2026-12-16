@@ -1,4 +1,6 @@
-from app.ai.graph.builder import GraphState, build_graph
+from app.ai.graph.builder import GraphState, run_text_post_pipeline
+from app.ai.graph.researcher import ResearcherOutput
+from app.schemas.text_post import TextPostOutput
 
 
 def test_graph_state_accepts_caller_and_researcher_fields():
@@ -13,5 +15,32 @@ def test_graph_state_accepts_caller_and_researcher_fields():
     assert state["angles"] == ["warm", "family table"]
 
 
-def test_build_graph_still_passthrough():
-    assert build_graph().invoke({"input": "hello"})["output"] == "hello"
+class FakeModel:
+    """Stands in for Gemini in both nodes and records the prompts it got."""
+
+    def __init__(self):
+        self.prompts = []
+
+    def with_structured_output(self, schema, include_raw: bool = False):
+        fake = self
+
+        class Structured:
+            def invoke(self, prompt):
+                fake.prompts.append(prompt)
+                if schema is ResearcherOutput:
+                    return ResearcherOutput(goal="pre-orders", audience="parents", angles=["Friday ritual"])
+                post = TextPostOutput(hook="Smell that?", body="Challah at 7am.", cta="Order by Thursday.")
+                return {"parsed": post, "raw": None} if include_raw else post
+
+        return Structured()
+
+
+def test_pipeline_runs_researcher_then_creator():
+    model = FakeModel()
+    post = run_text_post_pipeline("Friday challah", {"tone": "warm"}, model=model)
+
+    assert post == {"hook": "Smell that?", "body": "Challah at 7am.", "cta": "Order by Thursday."}
+    researcher_prompt, creator_prompt = model.prompts
+    assert "Friday challah" in researcher_prompt
+    # The creator sees what the researcher found.
+    assert "Friday ritual" in creator_prompt

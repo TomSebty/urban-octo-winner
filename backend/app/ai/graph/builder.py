@@ -1,4 +1,5 @@
-from typing import Literal, TypedDict
+from functools import partial
+from typing import Any, Literal, TypedDict
 
 from langgraph.graph import END, START, StateGraph
 
@@ -6,9 +7,6 @@ PostType = Literal["text", "carousel", "image", "reel"]
 
 
 class GraphState(TypedDict, total=False):
-    # Passthrough stub keys (kept until real nodes replace this graph).
-    input: str
-    output: str
     # Caller input.
     brief: str  # what the content is about (not the format)
     post_type: PostType  # text | carousel | image | reel
@@ -24,14 +22,27 @@ class GraphState(TypedDict, total=False):
     creator_raw_response: str
 
 
-def _passthrough(state: GraphState) -> GraphState:
-    return {"output": state.get("input", "")}
+def build_graph(*, model: Any | None = None):
+    """Researcher -> Creator (#57). No Gemini call at build/import time.
 
+    `model` replaces Gemini in both nodes, so tests never need GEMINI_API_KEY.
+    """
+    # Imported here: the node modules import GraphState from this file.
+    from app.ai.graph.creator import creator_node
+    from app.ai.graph.researcher import researcher_node
 
-def build_graph():
-    """Pass-through stub; no Gemini call at build/import time."""
     graph = StateGraph(GraphState)
-    graph.add_node("passthrough", _passthrough)
-    graph.add_edge(START, "passthrough")
-    graph.add_edge("passthrough", END)
+    graph.add_node("researcher", partial(researcher_node, model=model))
+    graph.add_node("creator", partial(creator_node, model=model))
+    graph.add_edge(START, "researcher")
+    graph.add_edge("researcher", "creator")
+    graph.add_edge("creator", END)
     return graph.compile()
+
+
+def run_text_post_pipeline(brief: str, brand: dict | None = None, *, model: Any | None = None) -> dict:
+    """One call for a text post: returns {"hook", "body", "cta"}."""
+    state = build_graph(model=model).invoke(
+        {"brief": brief, "post_type": "text", "brand": brand or {}}
+    )
+    return state["text_post"]

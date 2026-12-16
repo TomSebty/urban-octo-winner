@@ -194,3 +194,39 @@ def test_posts_list_newest_update_first_with_filters(client, session, owner, bra
 def test_posts_list_is_for_brand_members_only(client, session, brand):
     outsider = make_user(session, "outsider@example.com", Role.CREATOR)
     assert client.get(f"/brands/{brand.id}/posts", headers=auth(outsider)).status_code == 403
+
+POST_OUT = {"hook": "Smell that?", "body": "Challah at 7am.", "cta": "Order by Thursday."}
+
+
+def test_generate_saves_a_draft_and_passes_the_brand(client, session, owner, brand, monkeypatch):
+    calls = []
+    monkeypatch.setattr(
+        "app.routes.brands.run_text_post_pipeline", lambda brief, info: calls.append((brief, info)) or POST_OUT
+    )
+    brand.tone = "Warm"
+    session.add(brand)
+    session.commit()
+
+    r = client.post(f"/brands/{brand.id}/generate/text", json={"brief": "  Friday challah "}, headers=auth(owner))
+
+    assert r.status_code == 201
+    assert r.json()["text_post"] == POST_OUT
+    assert calls == [("Friday challah", {"name": "Cafe Dana", "business_type": "", "tone": "Warm", "audience": ""})]
+    post = session.get(ContentPost, r.json()["id"])
+    assert (post.title, post.status, post.author_id, post.body_json) == ("Smell that?", PostStatus.DRAFT, owner.id, POST_OUT)
+
+
+def test_generate_timeout_returns_504_and_saves_nothing(client, session, owner, brand, monkeypatch):
+    def too_slow(brief, info):
+        raise TimeoutError("slow")
+
+    monkeypatch.setattr("app.routes.brands.run_text_post_pipeline", too_slow)
+    r = client.post(f"/brands/{brand.id}/generate/text", json={"brief": "x"}, headers=auth(owner))
+    assert r.status_code == 504
+    assert client.get(f"/brands/{brand.id}/posts", headers=auth(owner)).json() == []
+
+
+def test_generate_rejects_blank_brief_and_outsiders(client, session, owner, brand):
+    assert client.post(f"/brands/{brand.id}/generate/text", json={"brief": "   "}, headers=auth(owner)).status_code == 422
+    outsider = make_user(session, "outsider@example.com", Role.CREATOR)
+    assert client.post(f"/brands/{brand.id}/generate/text", json={"brief": "x"}, headers=auth(outsider)).status_code == 403
