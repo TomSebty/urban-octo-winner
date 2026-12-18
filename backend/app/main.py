@@ -8,6 +8,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.db import SessionDep
 from app.routes.auth import router as auth_router
 from app.routes.brands import router as brands_router
+from app.routes.posts import router as posts_router
 
 app = FastAPI(title="BrandVoice API")
 
@@ -22,6 +23,7 @@ app.add_middleware(
 
 app.include_router(auth_router)
 app.include_router(brands_router)
+app.include_router(posts_router)
 
 
 @app.get("/health/db")
