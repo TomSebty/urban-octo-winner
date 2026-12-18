@@ -48,7 +48,7 @@ export default function LibraryPage() {
         <p className="text-muted-foreground">
           עוד אין מותג.{" "}
           <Link href="/brand" className="font-semibold text-primary hover:underline">
-            יצירת מותג
+            לפרופיל המותג
           </Link>
         </p>
       )}

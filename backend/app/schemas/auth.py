@@ -4,7 +4,7 @@ from datetime import datetime
 from enum import StrEnum
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 class Role(StrEnum):
@@ -50,6 +50,28 @@ class LoginRequest(BaseModel):
 
     email: str = Field(min_length=3, max_length=254, pattern=r"^[^@\s]+@[^@\s]+$")
     password: str = Field(min_length=1)
+
+
+class RegisterRequest(BaseModel):
+    """Body of the sign-up request. Admins are not created through sign-up."""
+
+    email: str = Field(min_length=3, max_length=254, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+    password: str = Field(min_length=8, max_length=128)
+    role: Literal[Role.OWNER, Role.CREATOR]
+
+    @field_validator("email", mode="before")
+    @classmethod
+    def normalize_email(cls, value: object) -> object:
+        # Stored lowercase, because login looks the email up in lowercase.
+        return value.strip().lower() if isinstance(value, str) else value
+
+
+class UserOut(BaseModel):
+    """A user as the API shows it: never the password hash."""
+
+    id: int
+    email: str
+    role: Role
 
 
 class TokenResponse(BaseModel):

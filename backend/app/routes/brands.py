@@ -160,6 +160,65 @@ def update_brand_profile(
     return _profile(brand, user)
 
 
+class MemberOut(BaseModel):
+    user_id: int
+    email: str
+
+
+class MemberAdd(BaseModel):
+    email: str = Field(min_length=3, max_length=254)
+
+
+def _get_brand_for_owner(brand_id: int, user: User, session: SessionDep) -> Brand:
+    brand = _get_brand_for_member(brand_id, user, session)
+    if not _is_owner(user, brand):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, detail="Only the brand owner can manage the team.")
+    return brand
+
+
+@router.get("/{brand_id}/members")
+def list_members(brand_id: int, user: CurrentUser, session: SessionDep) -> list[MemberOut]:
+    """The creators on the brand. Owner (or admin) only."""
+    _get_brand_for_owner(brand_id, user, session)
+    rows = session.exec(
+        select(User)
+        .join(UserBrandMembership, UserBrandMembership.user_id == User.id)
+        .where(UserBrandMembership.brand_id == brand_id)
+        .order_by(User.email)
+    ).all()
+    return [MemberOut(user_id=u.id, email=u.email) for u in rows]
+
+
+@router.post("/{brand_id}/members", status_code=status.HTTP_201_CREATED)
+def add_member(brand_id: int, body: MemberAdd, user: CurrentUser, session: SessionDep) -> MemberOut:
+    """Add a registered content creator to the brand, by email. Owner (or admin) only."""
+    _get_brand_for_owner(brand_id, user, session)
+    creator = session.exec(select(User).where(User.email == body.email.strip().lower())).first()
+    if creator is None or creator.role != Role.CREATOR:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, detail="No content creator with this email.")
+    exists = session.exec(
+        select(UserBrandMembership).where(
+            UserBrandMembership.user_id == creator.id, UserBrandMembership.brand_id == brand_id
+        )
+    ).first()
+    if exists is None:
+        session.add(UserBrandMembership(user_id=creator.id, brand_id=brand_id))
+        session.commit()
+    return MemberOut(user_id=creator.id, email=creator.email)
+
+
+@router.delete("/{brand_id}/members/{user_id}", status_code=status.HTTP_204_NO_CONTENT)
+def remove_member(brand_id: int, user_id: int, user: CurrentUser, session: SessionDep) -> None:
+    """Remove a creator from the brand. Owner (or admin) only."""
+    _get_brand_for_owner(brand_id, user, session)
+    session.exec(
+        delete(UserBrandMembership).where(
+            UserBrandMembership.user_id == user_id, UserBrandMembership.brand_id == brand_id
+        )
+    )
+    session.commit()
+
+
 class PostSummary(BaseModel):
     id: int
     title: str

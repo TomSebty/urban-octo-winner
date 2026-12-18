@@ -1,9 +1,11 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { FileText, LogOut, Plus, Settings, Store } from "lucide-react";
 import { BrandLogo } from "@/components/brand-logo";
+import { apiFetch } from "@/lib/api";
 import { clearAccessToken } from "@/lib/auth-storage";
 
 const navItems = [
@@ -13,8 +15,17 @@ const navItems = [
   { href: "/settings", label: "הגדרות", icon: Settings },
 ];
 
+const roleLabels: Record<string, string> = { owner: "בעל/ת עסק", creator: "יוצר/ת תוכן", admin: "מנהל/ת מערכת" };
+
 export function AppSidebar() {
   const pathname = usePathname();
+  const [me, setMe] = useState<{ email: string; role: string } | null>(null);
+
+  useEffect(() => {
+    apiFetch<{ email: string; role: string }>("/auth/me")
+      .then(setMe)
+      .catch(() => {});
+  }, []);
 
   return (
     <aside className="flex w-64 shrink-0 flex-col bg-foreground p-4 text-background">
@@ -43,12 +54,14 @@ export function AppSidebar() {
       </nav>
 
       <div className="flex items-center gap-3 border-t border-background/15 px-2 pt-4">
-        <span className="flex size-10 items-center justify-center rounded-full bg-primary font-bold text-primary-foreground">
-          דנ
+        <span className="flex size-10 items-center justify-center rounded-full bg-primary font-bold uppercase text-primary-foreground">
+          {me?.email.slice(0, 2)}
         </span>
-        <div className="flex flex-1 flex-col text-sm">
-          <span className="font-semibold">דנה כהן</span>
-          <span className="text-background/60">dana@bakery.co.il</span>
+        <div className="flex min-w-0 flex-1 flex-col text-sm">
+          <span className="font-semibold">{me ? roleLabels[me.role] : "..."}</span>
+          <span className="truncate text-background/60" dir="ltr">
+            {me?.email}
+          </span>
         </div>
         <Link href="/login" onClick={clearAccessToken} aria-label="התנתקות" className="rounded-lg p-2 hover:bg-background/10">
           <LogOut className="size-5" />
