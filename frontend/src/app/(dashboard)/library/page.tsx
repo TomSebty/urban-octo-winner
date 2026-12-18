@@ -5,19 +5,13 @@ import Link from "next/link";
 import { FileText } from "lucide-react";
 import { buttonVariants } from "@/components/ui/button";
 import { apiFetch } from "@/lib/api";
+import { STATUS_LABELS, type PostStatus } from "@/lib/post-status";
 
 type Post = {
   id: number;
   title: string;
-  status: "draft" | "pending" | "approved" | "rejected";
+  status: PostStatus;
   updated_at: string;
-};
-
-const STATUS_LABELS: Record<Post["status"], string> = {
-  draft: "טיוטה",
-  pending: "ממתין לאישור",
-  approved: "מאושר",
-  rejected: "נדחה",
 };
 
 export default function LibraryPage() {
@@ -66,12 +60,17 @@ export default function LibraryPage() {
       {posts && posts.length > 0 && (
         <ul className="flex flex-col gap-3">
           {posts.map((post) => (
-            <li key={post.id} className="flex items-center justify-between rounded-xl border bg-card p-4">
-              <span className="font-semibold">{post.title}</span>
-              <span className="flex items-center gap-4 text-sm text-muted-foreground">
-                <span className="rounded-full bg-muted px-3 py-1">{STATUS_LABELS[post.status]}</span>
-                {new Date(post.updated_at).toLocaleDateString("he-IL")}
-              </span>
+            <li key={post.id}>
+              <Link
+                href={`/content/${post.id}`}
+                className="flex items-center justify-between rounded-xl border bg-card p-4 hover:border-primary"
+              >
+                <span className="font-semibold">{post.title}</span>
+                <span className="flex items-center gap-4 text-sm text-muted-foreground">
+                  <span className="rounded-full bg-muted px-3 py-1">{STATUS_LABELS[post.status]}</span>
+                  {new Date(post.updated_at).toLocaleDateString("he-IL")}
+                </span>
+              </Link>
             </li>
           ))}
         </ul>

@@ -6,7 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import event
 from sqlalchemy.pool import StaticPool
-from sqlmodel import Session, SQLModel, create_engine
+from sqlmodel import Session, SQLModel, create_engine, select
 
 from app.core.security import create_access_token
 from app.db import get_session
@@ -279,3 +279,20 @@ def test_only_owner_manages_team_and_only_creators_can_join(client, session, own
     client.post(url, json={"email": "c@example.com"}, headers=auth(owner))
     assert client.get(url, headers=auth(creator)).status_code == 403
     assert client.post(url, json={"email": "c@example.com"}, headers=auth(other_owner)).status_code == 403
+
+
+# --- Post detail (#116) ---
+
+
+def test_post_detail_for_brand_members_only(client, session, owner, brand):
+    add_post(session, brand, "Hello")
+    post = session.exec(select(ContentPost)).one()
+    post.author_id = owner.id
+    session.commit()
+    r = client.get(f"/posts/{post.id}", headers=auth(owner))
+    assert r.status_code == 200
+    assert r.json()["body_json"] == {"hook": "h", "body": "b", "cta": "c"}
+    assert r.json()["author_email"] == "owner@example.com" and r.json()["status"] == "draft"
+    outsider = make_user(session, "out@example.com", Role.CREATOR)
+    assert client.get(f"/posts/{post.id}", headers=auth(outsider)).status_code == 403
+    assert client.get("/posts/9999", headers=auth(owner)).status_code == 404
