@@ -1,14 +1,16 @@
-"""Auth routes: login (#27). Registration (#26) goes in this router too."""
+"""Auth routes: register (#26), login (#27), and who am I."""
 
 from functools import cache
 
 from fastapi import APIRouter, HTTPException, status
+from sqlalchemy.exc import IntegrityError
 from sqlmodel import select
 
+from app.core.auth import CurrentUser
 from app.core.security import create_access_token, hash_password, verify_password
 from app.db import SessionDep
 from app.models import User
-from app.schemas.auth import LoginRequest, TokenResponse
+from app.schemas.auth import LoginRequest, RegisterRequest, TokenResponse, UserOut
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -26,6 +28,31 @@ def _dummy_hash() -> str:
     an email is registered. Cached, so it is only computed once.
     """
     return hash_password("dummy-password-for-timing")
+
+
+@router.post("/register", status_code=status.HTTP_201_CREATED)
+def register(body: RegisterRequest, session: SessionDep) -> UserOut:
+    """Create a brand owner or content creator account."""
+    email = body.email.strip().lower()
+    duplicate = HTTPException(status.HTTP_409_CONFLICT, detail="This email is already registered.")
+    if session.exec(select(User).where(User.email == email)).first():
+        raise duplicate
+    user = User(email=email, hashed_password=hash_password(body.password), role=body.role)
+    session.add(user)
+    try:
+        session.commit()
+    except IntegrityError:
+        # Two sign-ups with the same email at the same moment.
+        session.rollback()
+        raise duplicate from None
+    session.refresh(user)
+    return UserOut(id=user.id, email=user.email, role=user.role)
+
+
+@router.get("/me")
+def me(user: CurrentUser) -> UserOut:
+    """The logged-in user."""
+    return UserOut(id=user.id, email=user.email, role=user.role)
 
 
 @router.post("/login")

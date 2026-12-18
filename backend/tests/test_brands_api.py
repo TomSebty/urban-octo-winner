@@ -230,3 +230,52 @@ def test_generate_rejects_blank_brief_and_outsiders(client, session, owner, bran
     assert client.post(f"/brands/{brand.id}/generate/text", json={"brief": "   "}, headers=auth(owner)).status_code == 422
     outsider = make_user(session, "outsider@example.com", Role.CREATOR)
     assert client.post(f"/brands/{brand.id}/generate/text", json={"brief": "x"}, headers=auth(outsider)).status_code == 403
+
+
+# --- Sign-up and team (#26) ---
+
+
+def test_register_then_login_and_me(client):
+    r = client.post("/auth/register", json={"email": " New@Example.com ", "password": "longenough", "role": "creator"})
+    assert r.status_code == 201
+    assert r.json()["email"] == "new@example.com" and "hashed_password" not in r.json()
+    again = client.post("/auth/register", json={"email": "new@example.com", "password": "longenough", "role": "owner"})
+    assert again.status_code == 409
+    token = client.post("/auth/login", json={"email": "NEW@example.com", "password": "longenough"}).json()["access_token"]
+    me = client.get("/auth/me", headers={"Authorization": f"Bearer {token}"})
+    assert me.json()["role"] == "creator"
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"email": "a@b.co", "password": "short", "role": "owner"},
+        {"email": "not-an-email", "password": "longenough", "role": "owner"},
+        {"email": "a@b.co", "password": "longenough", "role": "admin"},
+    ],
+)
+def test_register_rejects_bad_input_and_admin(client, body):
+    assert client.post("/auth/register", json=body).status_code == 422
+
+
+def test_owner_adds_lists_and_removes_creator(client, session, owner, brand):
+    creator = make_user(session, "Creator@example.com".lower(), Role.CREATOR)
+    url = f"/brands/{brand.id}/members"
+    assert client.post(url, json={"email": "CREATOR@example.com"}, headers=auth(owner)).status_code == 201
+    assert client.post(url, json={"email": "creator@example.com"}, headers=auth(owner)).status_code == 201
+    assert client.get(url, headers=auth(owner)).json() == [{"user_id": creator.id, "email": "creator@example.com"}]
+    # Now the creator sees the brand.
+    assert [b["id"] for b in client.get("/brands", headers=auth(creator)).json()] == [brand.id]
+    assert client.delete(f"{url}/{creator.id}", headers=auth(owner)).status_code == 204
+    assert client.get("/brands", headers=auth(creator)).json() == []
+
+
+def test_only_owner_manages_team_and_only_creators_can_join(client, session, owner, brand):
+    creator = make_user(session, "c@example.com", Role.CREATOR)
+    other_owner = make_user(session, "o2@example.com", Role.OWNER)
+    url = f"/brands/{brand.id}/members"
+    assert client.post(url, json={"email": "o2@example.com"}, headers=auth(owner)).status_code == 404
+    assert client.post(url, json={"email": "nobody@example.com"}, headers=auth(owner)).status_code == 404
+    client.post(url, json={"email": "c@example.com"}, headers=auth(owner))
+    assert client.get(url, headers=auth(creator)).status_code == 403
+    assert client.post(url, json={"email": "c@example.com"}, headers=auth(other_owner)).status_code == 403

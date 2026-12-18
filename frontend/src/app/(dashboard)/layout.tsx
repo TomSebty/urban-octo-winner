@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { AppSidebar } from "@/components/app-sidebar";
 import { AuthGuard } from "@/components/auth-guard";
+import { CurrentBrand } from "@/components/current-brand";
 
 export default function DashboardLayout({ children }: { children: ReactNode }) {
   return (
@@ -11,7 +12,7 @@ export default function DashboardLayout({ children }: { children: ReactNode }) {
           <header className="flex items-center border-b bg-card px-8 py-4">
             <div className="flex flex-col">
               <span className="text-xs text-muted-foreground">המותג הנוכחי</span>
-              <span className="text-lg font-bold">המאפייה של דנה</span>
+              <CurrentBrand />
             </div>
           </header>
           <main className="flex-1 p-8">{children}</main>

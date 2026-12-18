@@ -26,11 +26,16 @@ export default function BrandPage() {
   const [words, setWords] = useState<string[]>([]);
   const [newWord, setNewWord] = useState("");
   const [saving, setSaving] = useState(false);
+  const [isCreator, setIsCreator] = useState(false);
 
   async function load() {
     try {
       const brands = await apiFetch<BrandSummary[]>("/brands");
-      if (brands.length === 0) return setProfile(null);
+      if (brands.length === 0) {
+        const me = await apiFetch<{ role: string }>("/auth/me");
+        setIsCreator(me.role === "creator");
+        return setProfile(null);
+      }
       const loaded = await apiFetch<BrandProfile>(`/brands/${brands[0].id}/profile`);
       setProfile(loaded);
       setWords(loaded.banned_words);
@@ -99,6 +104,17 @@ export default function BrandPage() {
 
   if (profile === undefined) return <p className="text-muted-foreground">טוען...</p>;
 
+  if (profile === null && isCreator) {
+    return (
+      <div className="flex max-w-md flex-col gap-2">
+        <h1 className="text-3xl font-bold">עוד לא שויכת למותג</h1>
+        <p className="text-muted-foreground">
+          בקשו מבעל/ת המותג להוסיף אתכם לצוות, עם האימייל שנרשמתם בו. אחרי זה המותג יופיע כאן.
+        </p>
+      </div>
+    );
+  }
+
   if (profile === null) {
     return (
       <form onSubmit={createBrand} className="flex max-w-md flex-col gap-4">
@@ -116,7 +132,8 @@ export default function BrandPage() {
   const readOnly = !profile.can_edit;
 
   return (
-    <form key={profile.id} onSubmit={save} className="flex max-w-2xl flex-col gap-6">
+    <div className="flex max-w-2xl flex-col gap-10">
+    <form key={profile.id} onSubmit={save} className="flex flex-col gap-6">
       <div className="flex flex-col gap-1">
         <h1 className="text-3xl font-bold">פרופיל המותג</h1>
         <p className="text-muted-foreground">{profile.name}</p>
@@ -204,5 +221,85 @@ export default function BrandPage() {
         </Button>
       )}
     </form>
+    {!readOnly && <TeamSection brandId={profile.id} />}
+    </div>
+  );
+}
+
+type Member = { user_id: number; email: string };
+
+/** The owner adds content creators to the brand by the email they signed up with. */
+function TeamSection({ brandId }: { brandId: number }) {
+  const [members, setMembers] = useState<Member[]>([]);
+  const url = `/brands/${brandId}/members`;
+
+  useEffect(() => {
+    apiFetch<Member[]>(url)
+      .then(setMembers)
+      .catch(() => toast.error("לא הצלחנו לטעון את הצוות"));
+  }, [url]);
+
+  async function add(e: SubmitEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const form = e.currentTarget;
+    const email = new FormData(form).get("email");
+    try {
+      const added = await apiFetch<Member>(url, { method: "POST", body: JSON.stringify({ email }) });
+      setMembers((list) => (list.some((m) => m.user_id === added.user_id) ? list : [...list, added]));
+      form.reset();
+      toast.success("נוסף/ה לצוות");
+    } catch (error) {
+      toast.error(
+        error instanceof ApiError && error.status === 404
+          ? "לא מצאנו יוצר/ת תוכן רשום/ה עם האימייל הזה"
+          : "לא הצלחנו להוסיף, נסו שוב",
+      );
+    }
+  }
+
+  async function remove(member: Member) {
+    try {
+      await apiFetch(`${url}/${member.user_id}`, { method: "DELETE" });
+      setMembers((list) => list.filter((m) => m.user_id !== member.user_id));
+    } catch {
+      toast.error("לא הצלחנו להסיר, נסו שוב");
+    }
+  }
+
+  return (
+    <section className="flex flex-col gap-4 border-t pt-8">
+      <div className="flex flex-col gap-1">
+        <h2 className="text-2xl font-bold">הצוות</h2>
+        <p className="text-muted-foreground">יוצרי תוכן בצוות יכולים ליצור פוסטים למותג ולצפות בהגדרות.</p>
+      </div>
+      <ul className="flex flex-col gap-2">
+        {members.map((member) => (
+          <li key={member.user_id} className="flex items-center justify-between rounded-xl border p-3">
+            <span dir="ltr">{member.email}</span>
+            <Button type="button" variant="ghost" size="sm" onClick={() => remove(member)}>
+              הסרה
+            </Button>
+          </li>
+        ))}
+        {members.length === 0 && <li className="text-sm text-muted-foreground">עוד אין יוצרי תוכן בצוות</li>}
+      </ul>
+      <form onSubmit={add} className="flex gap-2">
+        <Label htmlFor="member_email" className="sr-only">
+          אימייל של יוצר/ת התוכן
+        </Label>
+        <Input
+          id="member_email"
+          name="email"
+          type="email"
+          dir="ltr"
+          placeholder="creator@example.com"
+          className="h-11"
+          required
+        />
+        <Button type="submit" className="h-11">
+          הוספה לצוות
+        </Button>
+      </form>
+    </section>
   );
 }
