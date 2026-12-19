@@ -273,6 +273,8 @@ class GenerateTextRequest(BaseModel):
 
 class GeneratedPost(BaseModel):
     id: int
+    # approved when the brand owner made it (#88), else draft.
+    status: PostStatus
     text_post: TextPostOutput
 
 
@@ -280,7 +282,11 @@ class GeneratedPost(BaseModel):
 def generate_text_post(
     brand_id: int, body: GenerateTextRequest, user: CurrentUser, session: SessionDep
 ) -> GeneratedPost:
-    """Run Researcher -> Creator on the brief and save the result as a draft. Any brand member may generate."""
+    """Run Researcher -> Creator on the brief and save the result. Any brand member may generate.
+
+    A post by the brand owner is approved right away (#88): they would only approve it
+    themselves. Everyone else gets a draft to send for approval.
+    """
     brand = _get_brand_for_member(brand_id, user, session)
     brand_info = {
         "name": brand.name,
@@ -294,8 +300,15 @@ def generate_text_post(
     except TimeoutError:
         raise HTTPException(status.HTTP_504_GATEWAY_TIMEOUT, detail="The AI did not answer in time. Try again.")
 
-    post = ContentPost(brand_id=brand.id, author_id=user.id, title=text_post["hook"][:200], body_json=text_post)
+    post_status = PostStatus.APPROVED if brand.owner_user_id == user.id else PostStatus.DRAFT
+    post = ContentPost(
+        brand_id=brand.id,
+        author_id=user.id,
+        title=text_post["hook"][:200],
+        body_json=text_post,
+        status=post_status,
+    )
     session.add(post)
     session.commit()
     session.refresh(post)
-    return GeneratedPost(id=post.id, text_post=text_post)
+    return GeneratedPost(id=post.id, status=post.status, text_post=text_post)
