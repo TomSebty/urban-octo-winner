@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type SubmitEvent } from "react";
+import { useLayoutEffect, useRef, useState, type SubmitEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
@@ -11,9 +11,29 @@ import { Label } from "@/components/ui/label";
 import { ApiError, apiFetch } from "@/lib/api";
 import { setAccessToken } from "@/lib/auth-storage";
 
+function loginErrorMessage(error: unknown): string {
+  if (error instanceof ApiError) {
+    if (error.status === 401) return "האימייל או הסיסמה שגויים";
+    if (error.status === 403) return "החשבון הזה חסום. לפרטים פנו למנהל המערכת.";
+  }
+  return "לא הצלחנו להתחבר, נסו שוב בעוד רגע";
+}
+
 export default function LoginPage() {
   const router = useRouter();
   const [loading, setLoading] = useState(false);
+  const formRef = useRef<HTMLFormElement>(null);
+
+  // Next.js keeps this page alive (hidden) after we navigate away, state and all.
+  // Reset it when it's hidden, so after logging out the button works again and
+  // the previous user's email and password are gone.
+  useLayoutEffect(() => {
+    const form = formRef.current;
+    return () => {
+      setLoading(false);
+      form?.reset();
+    };
+  }, []);
 
   async function handleSubmit(e: SubmitEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -27,17 +47,13 @@ export default function LoginPage() {
       setAccessToken(access_token);
       router.push("/library");
     } catch (error) {
-      toast.error(
-        error instanceof ApiError && error.status === 401
-          ? "האימייל או הסיסמה שגויים"
-          : "לא הצלחנו להתחבר, נסו שוב בעוד רגע",
-      );
+      toast.error(loginErrorMessage(error));
       setLoading(false);
     }
   }
 
   return (
-    <form onSubmit={handleSubmit} className="flex w-full max-w-sm flex-col gap-5">
+    <form ref={formRef} onSubmit={handleSubmit} className="flex w-full max-w-sm flex-col gap-5">
       <div className="flex flex-col gap-2">
         <p className="text-sm font-semibold tracking-wide text-primary">טוב לראות אותך</p>
         <h1 className="text-4xl font-bold">כניסה לחשבון</h1>

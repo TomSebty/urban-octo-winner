@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type SubmitEvent } from "react";
+import { useLayoutEffect, useRef, useState, type SubmitEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
@@ -14,6 +14,17 @@ import { setAccessToken } from "@/lib/auth-storage";
 export default function RegisterPage() {
   const router = useRouter();
   const [loading, setLoading] = useState(false);
+  const formRef = useRef<HTMLFormElement>(null);
+
+  // Next.js keeps this page alive (hidden) after we navigate away, state and all.
+  // Reset it when it's hidden, so coming back shows a fresh form with a working button.
+  useLayoutEffect(() => {
+    const form = formRef.current;
+    return () => {
+      setLoading(false);
+      form?.reset();
+    };
+  }, []);
 
   async function handleSubmit(e: SubmitEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -41,7 +52,7 @@ export default function RegisterPage() {
         status === 409
           ? "האימייל הזה כבר רשום. אפשר להיכנס"
           : status === 422
-            ? "בדקו את האימייל, והסיסמה צריכה לפחות 8 תווים"
+            ? "בדקו את האימייל. הסיסמה צריכה 8 עד 72 תווים (בעברית עד 36 אותיות)"
             : "לא הצלחנו ליצור את החשבון, נסו שוב",
       );
       setLoading(false);
@@ -49,7 +60,7 @@ export default function RegisterPage() {
   }
 
   return (
-    <form onSubmit={handleSubmit} className="flex w-full max-w-sm flex-col gap-5">
+    <form ref={formRef} onSubmit={handleSubmit} className="flex w-full max-w-sm flex-col gap-5">
       <div className="flex flex-col gap-2">
         <p className="text-sm font-semibold tracking-wide text-primary">ברוכים הבאים</p>
         <h1 className="text-4xl font-bold">יצירת חשבון</h1>
