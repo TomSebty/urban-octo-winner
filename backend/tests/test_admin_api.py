@@ -1,11 +1,13 @@
-"""Tests for the admin routes (#92), using the real app and an in-memory SQLite DB."""
+"""Tests for the admin routes (#92, #93), using the real app and an in-memory SQLite DB."""
+
+import logging
 
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, SQLModel, create_engine
 
-from app.core.security import create_access_token
+from app.core.security import create_access_token, hash_password
 from app.db import get_session
 from app.main import app
 from app.models import User
@@ -92,6 +94,7 @@ def test_admin_sees_all_users_in_order(client, users):
         "id": users["owner"].id,
         "email": "dana@example.com",
         "role": "owner",
+        "is_blocked": False,
     }
 
 
@@ -145,3 +148,114 @@ def test_pages(client, users):
 )
 def test_bad_paging_is_422(client, users, params):
     assert list_users(client, users["admin"], **params).status_code == 422
+
+
+# --- Blocking (#93) ---
+
+PASSWORD = "dana-password"
+
+
+def block(client, admin, user_id):
+    return client.post(f"/admin/users/{user_id}/block", headers=auth(admin))
+
+
+def unblock(client, admin, user_id):
+    return client.post(f"/admin/users/{user_id}/unblock", headers=auth(admin))
+
+
+def login(client, email="dana@example.com", password=PASSWORD):
+    return client.post("/auth/login", json={"email": email, "password": password})
+
+
+@pytest.fixture
+def dana(session, users) -> User:
+    """The owner, with a real password so she can log in."""
+    owner = users["owner"]
+    owner.hashed_password = hash_password(PASSWORD)
+    session.add(owner)
+    session.commit()
+    return owner
+
+
+def test_blocked_user_cannot_log_in(client, users, dana):
+    # DoD of #93: blocked user login 403.
+    assert login(client).status_code == 200
+    response = block(client, users["admin"], dana.id)
+    assert response.status_code == 200
+    assert response.json()["is_blocked"] is True
+
+    blocked = login(client)
+    assert blocked.status_code == 403
+    assert blocked.json()["detail"] == "This account is blocked."
+
+
+def test_wrong_password_on_blocked_account_still_says_incorrect(client, users, dana):
+    # A stranger without the password can't learn the account is blocked.
+    block(client, users["admin"], dana.id)
+    response = login(client, password="wrong-password")
+    assert response.status_code == 401
+    assert "blocked" not in response.text
+
+
+def test_existing_token_stops_working_after_block(client, users, dana):
+    token = login(client).json()["access_token"]
+    headers = {"Authorization": f"Bearer {token}"}
+    assert client.get("/auth/me", headers=headers).status_code == 200
+
+    block(client, users["admin"], dana.id)
+    response = client.get("/auth/me", headers=headers)
+    # 401, so the frontend logs the user out.
+    assert response.status_code == 401
+    assert response.json()["detail"] == "This account is blocked."
+
+
+def test_unblock_lets_user_log_in_again(client, users, dana):
+    block(client, users["admin"], dana.id)
+    response = unblock(client, users["admin"], dana.id)
+    assert response.status_code == 200
+    assert response.json()["is_blocked"] is False
+    assert login(client).status_code == 200
+
+
+def test_list_shows_blocked_status(client, users):
+    block(client, users["admin"], users["creator"].id)
+    items = list_users(client, users["admin"]).json()["items"]
+    assert {u["email"]: u["is_blocked"] for u in items} == {
+        "boss@example.com": False,
+        "dana@example.com": False,
+        "noa@example.com": True,
+    }
+
+
+def test_blocking_twice_is_fine(client, users):
+    assert block(client, users["admin"], users["creator"].id).status_code == 200
+    assert block(client, users["admin"], users["creator"].id).status_code == 200
+
+
+def test_admin_cannot_block_themselves(client, users):
+    response = block(client, users["admin"], users["admin"].id)
+    assert response.status_code == 400
+    assert list_users(client, users["admin"]).status_code == 200  # still in
+
+
+def test_unknown_user_is_404(client, users):
+    assert block(client, users["admin"], 999).status_code == 404
+    assert unblock(client, users["admin"], 999).status_code == 404
+
+
+@pytest.mark.parametrize("role", ["owner", "creator"])
+def test_only_admins_can_block(client, users, role):
+    target = users["creator" if role == "owner" else "owner"]
+    assert block(client, users[role], target.id).status_code == 403
+    assert unblock(client, users[role], target.id).status_code == 403
+
+
+def test_block_and_unblock_are_audit_logged(client, users, caplog):
+    admin, creator = users["admin"], users["creator"]
+    with caplog.at_level(logging.INFO, logger="app.routes.admin"):
+        block(client, admin, creator.id)
+        unblock(client, admin, creator.id)
+    assert f"Admin {admin.id} blocked user {creator.id}" in caplog.text
+    assert f"Admin {admin.id} unblocked user {creator.id}" in caplog.text
+    # Ids only: no email addresses in the log.
+    assert "@" not in caplog.text

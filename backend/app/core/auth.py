@@ -68,6 +68,10 @@ def get_current_user(
     if user is None:
         # The token is valid, but the user was deleted after it was issued.
         raise _unauthorized("User no longer exists.")
+    if user.is_blocked:
+        # 401 (not 403): the frontend treats 401 as "log out", so a blocked
+        # user who is still in the app gets sent to the login page.
+        raise _unauthorized("This account is blocked.")
     request.state.user = user
     return user
 
