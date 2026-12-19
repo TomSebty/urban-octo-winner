@@ -76,6 +76,18 @@ uv run alembic history        # list all migrations
 uv run alembic downgrade -1   # undo the last migration
 ```
 
+## First admin (one-time setup)
+
+Sign-up can't create admins. Create the first one from the terminal, after `alembic upgrade head`:
+
+```bash
+uv run python -m app.cli create-admin admin@example.com
+```
+
+It asks for the password twice (hidden while you type; 8+ characters, at most 72 bytes).
+It refuses an email that already exists, so it never turns an existing user into an admin.
+Run it again only to add another admin.
+
 ## Run
 
 ```bash
