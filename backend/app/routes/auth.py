@@ -70,4 +70,8 @@ def login(body: LoginRequest, session: SessionDep) -> TokenResponse:
             detail=INVALID_CREDENTIALS,
             headers={"WWW-Authenticate": "Bearer"},
         )
+    # Checked only after the password, so a stranger can't learn the account
+    # exists or is blocked.
+    if user.is_blocked:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, detail="This account is blocked.")
     return TokenResponse(access_token=create_access_token(user.id, user.role))

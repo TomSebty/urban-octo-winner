@@ -11,6 +11,7 @@ class AdminUserOut(BaseModel):
     id: int
     email: str
     role: Role
+    is_blocked: bool
 
 
 class AdminUserPage(BaseModel):

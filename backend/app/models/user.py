@@ -2,7 +2,7 @@
 
 from typing import TYPE_CHECKING
 
-from sqlalchemy import Column
+from sqlalchemy import Column, false
 from sqlalchemy import Enum as SAEnum
 from sqlmodel import Field, Relationship, SQLModel
 
@@ -28,6 +28,9 @@ class User(SQLModel, table=True):
             nullable=False,
         )
     )
+    # Set by an admin (#93). Blocked users can't log in, and their existing
+    # tokens stop working because get_current_user checks this on every request.
+    is_blocked: bool = Field(default=False, sa_column_kwargs={"server_default": false()})
 
     brands: list["Brand"] = Relationship(
         back_populates="owner",
