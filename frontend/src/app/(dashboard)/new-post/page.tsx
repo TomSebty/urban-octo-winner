@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { ApiError, apiFetch } from "@/lib/api";
+import type { PostStatus } from "@/lib/post-status";
 
 type TextPost = { hook: string; body: string; cta: string };
 
@@ -26,12 +27,17 @@ export default function NewPostPage() {
         toast.error("קודם צריך ליצור מותג, בעמוד פרופיל המותג");
         return;
       }
-      const result = await apiFetch<{ id: number; text_post: TextPost }>(
+      const result = await apiFetch<{ id: number; status: PostStatus; text_post: TextPost }>(
         `/brands/${brands[0].id}/generate/text`,
         { method: "POST", body: JSON.stringify({ brief }) },
       );
       setPost(result.text_post);
-      toast.success("הפוסט נשמר כטיוטה בספריית התוכן");
+      // A brand owner's own post is approved right away (#88).
+      toast.success(
+        result.status === "approved"
+          ? "הפוסט אושר ונשמר בספריית התוכן"
+          : "הפוסט נשמר כטיוטה בספריית התוכן",
+      );
     } catch (error) {
       toast.error(
         error instanceof ApiError && error.status === 504
