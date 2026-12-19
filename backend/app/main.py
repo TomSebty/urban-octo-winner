@@ -6,6 +6,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.db import SessionDep
+from app.routes.admin import router as admin_router
 from app.routes.auth import router as auth_router
 from app.routes.brands import router as brands_router
 from app.routes.posts import router as posts_router
@@ -24,6 +25,7 @@ app.add_middleware(
 app.include_router(auth_router)
 app.include_router(brands_router)
 app.include_router(posts_router)
+app.include_router(admin_router)
 
 
 @app.get("/health/db")
