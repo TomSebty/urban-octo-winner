@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { FileText, LogOut, Plus, Settings, Store, Users } from "lucide-react";
+import { ClipboardCheck, FileText, LogOut, Plus, Settings, Store, Users } from "lucide-react";
 import { BrandLogo } from "@/components/brand-logo";
 import { apiFetch } from "@/lib/api";
 import { clearAccessToken } from "@/lib/auth-storage";
@@ -19,10 +19,18 @@ const navItems = [
 // Shown only to system admins. The API itself also refuses everyone else (403).
 const adminItem = { href: "/admin/users", label: "ניהול משתמשים", icon: Users };
 
+// Shown only to brand owners: they approve or reject their creators' posts (#90).
+const ownerItem = { href: "/approvals", label: "תור אישורים", icon: ClipboardCheck };
+
 export function AppSidebar() {
   const pathname = usePathname();
   const [me, setMe] = useState<{ email: string; role: Role } | null>(null);
-  const items = me?.role === "admin" ? [...navItems, adminItem] : navItems;
+  const items =
+    me?.role === "admin"
+      ? [...navItems, adminItem]
+      : me?.role === "owner"
+        ? [...navItems.slice(0, 2), ownerItem, ...navItems.slice(2)]
+        : navItems;
 
   useEffect(() => {
     apiFetch<{ email: string; role: Role }>("/auth/me")
