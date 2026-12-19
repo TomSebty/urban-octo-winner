@@ -1,3 +1,4 @@
+import logging
 import os
 
 from fastapi import FastAPI, HTTPException
@@ -10,6 +11,20 @@ from app.routes.admin import router as admin_router
 from app.routes.auth import router as auth_router
 from app.routes.brands import router as brands_router
 from app.routes.posts import router as posts_router
+
+
+def _show_app_logs() -> None:
+    # Print our own INFO lines (admin audit, notification stub) in the server output.
+    # Only "app.*" loggers, so libraries stay quiet.
+    app_logger = logging.getLogger("app")
+    if not app_logger.handlers:
+        handler = logging.StreamHandler()
+        handler.setFormatter(logging.Formatter("%(levelname)s:     %(name)s - %(message)s"))
+        app_logger.addHandler(handler)
+        app_logger.setLevel(logging.INFO)
+
+
+_show_app_logs()
 
 app = FastAPI(title="BrandVoice API")
 
