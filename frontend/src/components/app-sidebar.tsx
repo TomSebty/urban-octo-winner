@@ -3,10 +3,11 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { FileText, LogOut, Plus, Settings, Store } from "lucide-react";
+import { FileText, LogOut, Plus, Settings, Store, Users } from "lucide-react";
 import { BrandLogo } from "@/components/brand-logo";
 import { apiFetch } from "@/lib/api";
 import { clearAccessToken } from "@/lib/auth-storage";
+import { ROLE_LABELS, type Role } from "@/lib/roles";
 
 const navItems = [
   { href: "/library", label: "ספריית התוכן", icon: FileText },
@@ -15,14 +16,16 @@ const navItems = [
   { href: "/settings", label: "הגדרות", icon: Settings },
 ];
 
-const roleLabels: Record<string, string> = { owner: "בעל/ת עסק", creator: "יוצר/ת תוכן", admin: "מנהל/ת מערכת" };
+// Shown only to system admins. The API itself also refuses everyone else (403).
+const adminItem = { href: "/admin/users", label: "ניהול משתמשים", icon: Users };
 
 export function AppSidebar() {
   const pathname = usePathname();
-  const [me, setMe] = useState<{ email: string; role: string } | null>(null);
+  const [me, setMe] = useState<{ email: string; role: Role } | null>(null);
+  const items = me?.role === "admin" ? [...navItems, adminItem] : navItems;
 
   useEffect(() => {
-    apiFetch<{ email: string; role: string }>("/auth/me")
+    apiFetch<{ email: string; role: Role }>("/auth/me")
       .then(setMe)
       .catch(() => {});
   }, []);
@@ -34,7 +37,7 @@ export function AppSidebar() {
       </div>
 
       <nav className="mt-6 flex flex-1 flex-col gap-1">
-        {navItems.map((item) => {
+        {items.map((item) => {
           const isActive = pathname === item.href;
           return (
             <Link
@@ -58,7 +61,7 @@ export function AppSidebar() {
           {me?.email.slice(0, 2)}
         </span>
         <div className="flex min-w-0 flex-1 flex-col text-sm">
-          <span className="font-semibold">{me ? roleLabels[me.role] : "..."}</span>
+          <span className="font-semibold">{me ? ROLE_LABELS[me.role] : "..."}</span>
           <span className="truncate text-background/60" dir="ltr">
             {me?.email}
           </span>
