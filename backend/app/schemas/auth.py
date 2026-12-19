@@ -6,6 +6,8 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
 
+from app.core.security import MAX_PASSWORD_BYTES
+
 
 class Role(StrEnum):
     """User roles for role-based access control.
@@ -64,6 +66,18 @@ class RegisterRequest(BaseModel):
     def normalize_email(cls, value: object) -> object:
         # Stored lowercase, because login looks the email up in lowercase.
         return value.strip().lower() if isinstance(value, str) else value
+
+    @field_validator("password")
+    @classmethod
+    def password_fits_bcrypt(cls, value: str) -> str:
+        # bcrypt only accepts 72 bytes. Without this check a longer password
+        # crashes hash_password with a 500. Hebrew letters are 2 bytes each.
+        if len(value.encode("utf-8")) > MAX_PASSWORD_BYTES:
+            raise ValueError(
+                f"Password must be at most {MAX_PASSWORD_BYTES} bytes "
+                "(72 English letters or about 36 Hebrew letters)."
+            )
+        return value
 
 
 class UserOut(BaseModel):
