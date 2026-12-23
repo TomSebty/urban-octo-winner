@@ -30,7 +30,6 @@ def build_creator_prompt(
     rag_context: str = "",
 ) -> str:
     angles_block = "\n".join(f"- {a}" for a in angles) or "- (none)"
-    # shortcut: empty rag_context until retrieve_top_k (#50) lands
     examples = rag_context.strip() or "(no past-post examples yet)"
     return (
         "Write one Instagram text post for this brand.\n"
@@ -41,7 +40,7 @@ def build_creator_prompt(
         f"Goal: {goal}\n"
         f"Audience: {audience}\n"
         f"Angles:\n{angles_block}\n"
-        f"Similar past posts:\n{examples}\n"
+        f"Similar past posts (match their voice and style, do not copy them):\n{examples}\n"
         "Return hook, body, and cta only."
     )
 

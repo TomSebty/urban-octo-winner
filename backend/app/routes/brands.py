@@ -14,6 +14,7 @@ from app.db import SessionDep
 from app.models import BannedWord, Brand, ContentPost, PostFormat, PostStatus, User, UserBrandMembership
 from app.schemas.auth import Role
 from app.schemas.text_post import TextPostOutput
+from app.services.retrieval import build_rag_context
 
 router = APIRouter(prefix="/brands", tags=["brands"])
 
@@ -284,6 +285,9 @@ def generate_text_post(
 ) -> GeneratedPost:
     """Run Researcher -> Creator on the brief and save the result. Any brand member may generate.
 
+    The Creator sees the brand's most similar past posts (RAG), once they are embedded
+    with `python -m app.cli embed-posts <brand_id>`.
+
     A post by the brand owner is approved right away (#88): they would only approve it
     themselves. Everyone else gets a draft to send for approval.
     """
@@ -295,8 +299,9 @@ def generate_text_post(
         "audience": brand.audience or "",
     }
     try:
-        # shortcut: runs inside the request (up to ~2x GEMINI_TIMEOUT); move to a background job if users wait too long.
-        text_post = run_text_post_pipeline(body.brief, brand_info)
+        # shortcut: runs inside the request (up to ~3x GEMINI_TIMEOUT); move to a background job if users wait too long.
+        rag_context = build_rag_context(session, brand.id, body.brief)
+        text_post = run_text_post_pipeline(body.brief, brand_info, rag_context=rag_context)
     except TimeoutError:
         raise HTTPException(status.HTTP_504_GATEWAY_TIMEOUT, detail="The AI did not answer in time. Try again.")
 

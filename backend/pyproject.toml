@@ -18,6 +18,7 @@ dependencies = [
     "langgraph>=0.2.0",
     "langchain-google-genai>=2.0.0",
     "alembic>=1.14",
+    "pgvector>=0.3",
 ]
 
 [project.optional-dependencies]

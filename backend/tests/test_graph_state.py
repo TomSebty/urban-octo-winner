@@ -44,3 +44,9 @@ def test_pipeline_runs_researcher_then_creator():
     assert "Friday challah" in researcher_prompt
     # The creator sees what the researcher found.
     assert "Friday ritual" in creator_prompt
+
+
+def test_pipeline_passes_rag_examples_to_the_creator():
+    model = FakeModel()
+    run_text_post_pipeline("Friday challah", {}, rag_context="1. Challah out at 7am", model=model)
+    assert "1. Challah out at 7am" in model.prompts[1]

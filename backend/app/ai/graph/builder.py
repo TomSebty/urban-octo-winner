@@ -40,9 +40,14 @@ def build_graph(*, model: Any | None = None):
     return graph.compile()
 
 
-def run_text_post_pipeline(brief: str, brand: dict | None = None, *, model: Any | None = None) -> dict:
-    """One call for a text post: returns {"hook", "body", "cta"}."""
+def run_text_post_pipeline(
+    brief: str, brand: dict | None = None, *, rag_context: str = "", model: Any | None = None
+) -> dict:
+    """One call for a text post: returns {"hook", "body", "cta"}.
+
+    `rag_context` is the few-shot block from app.services.retrieval.build_rag_context.
+    """
     state = build_graph(model=model).invoke(
-        {"brief": brief, "post_type": "text", "brand": brand or {}}
+        {"brief": brief, "post_type": "text", "brand": brand or {}, "rag_context": rag_context}
     )
     return state["text_post"]

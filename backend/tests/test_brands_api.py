@@ -201,7 +201,7 @@ POST_OUT = {"hook": "Smell that?", "body": "Challah at 7am.", "cta": "Order by T
 def test_owner_generates_an_approved_post_and_passes_the_brand(client, session, owner, brand, monkeypatch):
     calls = []
     monkeypatch.setattr(
-        "app.routes.brands.run_text_post_pipeline", lambda brief, info: calls.append((brief, info)) or POST_OUT
+        "app.routes.brands.run_text_post_pipeline", lambda brief, info, **_: calls.append((brief, info)) or POST_OUT
     )
     brand.tone = "Warm"
     session.add(brand)
@@ -218,8 +218,20 @@ def test_owner_generates_an_approved_post_and_passes_the_brand(client, session, 
     assert (post.title, post.status, post.author_id, post.body_json) == ("Smell that?", PostStatus.APPROVED, owner.id, POST_OUT)
 
 
+def test_generate_passes_the_brands_rag_examples(client, owner, brand, monkeypatch):
+    calls = []
+    monkeypatch.setattr("app.routes.brands.build_rag_context", lambda session, brand_id, brief: f"1. past post of {brand_id}")
+    monkeypatch.setattr(
+        "app.routes.brands.run_text_post_pipeline",
+        lambda brief, info, rag_context: calls.append(rag_context) or POST_OUT,
+    )
+    r = client.post(f"/brands/{brand.id}/generate/text", json={"brief": "Friday challah"}, headers=auth(owner))
+    assert r.status_code == 201
+    assert calls == [f"1. past post of {brand.id}"]
+
+
 def test_creator_generates_a_draft(client, session, brand, monkeypatch):
-    monkeypatch.setattr("app.routes.brands.run_text_post_pipeline", lambda brief, info: POST_OUT)
+    monkeypatch.setattr("app.routes.brands.run_text_post_pipeline", lambda brief, info, **_: POST_OUT)
     creator = make_user(session, "creator@example.com", Role.CREATOR)
     session.add(UserBrandMembership(user_id=creator.id, brand_id=brand.id))
     session.commit()
@@ -234,7 +246,7 @@ def test_creator_generates_a_draft(client, session, brand, monkeypatch):
 
 def test_admin_generates_a_draft(client, session, brand, monkeypatch):
     # An admin can see every brand but is not its owner, so their post still needs approval.
-    monkeypatch.setattr("app.routes.brands.run_text_post_pipeline", lambda brief, info: POST_OUT)
+    monkeypatch.setattr("app.routes.brands.run_text_post_pipeline", lambda brief, info, **_: POST_OUT)
     admin = make_user(session, "admin@example.com", Role.ADMIN)
 
     r = client.post(f"/brands/{brand.id}/generate/text", json={"brief": "Friday challah"}, headers=auth(admin))
@@ -244,7 +256,7 @@ def test_admin_generates_a_draft(client, session, brand, monkeypatch):
 
 
 def test_generate_timeout_returns_504_and_saves_nothing(client, session, owner, brand, monkeypatch):
-    def too_slow(brief, info):
+    def too_slow(brief, info, **_):
         raise TimeoutError("slow")
 
     monkeypatch.setattr("app.routes.brands.run_text_post_pipeline", too_slow)
