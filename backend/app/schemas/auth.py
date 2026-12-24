@@ -86,6 +86,9 @@ class UserOut(BaseModel):
     id: int
     email: str
     role: Role
+    # The brand chosen with POST /brands/{id}/switch (#106), while the user can
+    # still access it. None until a brand is chosen.
+    active_brand_id: int | None = None
 
 
 class TokenResponse(BaseModel):
