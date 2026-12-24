@@ -3,6 +3,7 @@
 import { useEffect, useState, type KeyboardEvent, type SubmitEvent } from "react";
 import { Lock, X } from "lucide-react";
 import { toast } from "sonner";
+import { PastPostsUpload } from "@/components/past-posts-upload";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -221,6 +222,7 @@ export default function BrandPage() {
         </Button>
       )}
     </form>
+    {!readOnly && <PastPostsUpload brandId={profile.id} />}
     {!readOnly && <TeamSection brandId={profile.id} />}
     </div>
   );
