@@ -10,9 +10,10 @@ from sqlmodel import delete, select
 
 from app.ai.graph.builder import run_text_post_pipeline
 from app.core.auth import CurrentUser
+from app.core.security import create_access_token
 from app.db import SessionDep
 from app.models import BannedWord, Brand, ContentPost, PostFormat, PostStatus, User, UserBrandMembership
-from app.schemas.auth import Role
+from app.schemas.auth import Role, TokenResponse
 from app.schemas.text_post import TextPostOutput
 
 router = APIRouter(prefix="/brands", tags=["brands"])
@@ -78,20 +79,25 @@ def _is_owner(user: User, brand: Brand) -> bool:
     return user.role == Role.ADMIN or brand.owner_user_id == user.id
 
 
+def can_access_brand(brand: Brand, user: User, session: SessionDep) -> bool:
+    """True for an admin, the brand's owner, or a member of the brand."""
+    if _is_owner(user, brand):
+        return True
+    is_member = session.exec(
+        select(UserBrandMembership).where(
+            UserBrandMembership.user_id == user.id,
+            UserBrandMembership.brand_id == brand.id,
+        )
+    ).first()
+    return is_member is not None
+
+
 def _get_brand_for_member(brand_id: int, user: User, session: SessionDep) -> Brand:
     """The brand, if the user may see it: admin, its owner, or a member. Else 404/403."""
     brand = session.get(Brand, brand_id)
     if brand is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Brand not found.")
-    if _is_owner(user, brand):
-        return brand
-    is_member = session.exec(
-        select(UserBrandMembership).where(
-            UserBrandMembership.user_id == user.id,
-            UserBrandMembership.brand_id == brand_id,
-        )
-    ).first()
-    if is_member is None:
+    if not can_access_brand(brand, user, session):
         raise HTTPException(status.HTTP_403_FORBIDDEN, detail="You do not have access to this brand.")
     return brand
 
@@ -118,6 +124,16 @@ def list_my_brands(user: CurrentUser, session: SessionDep) -> list[BrandSummary]
         .order_by(Brand.id)
     ).all()
     return [BrandSummary(id=b.id, name=b.name) for b in brands]
+
+
+@router.post("/{brand_id}/switch")
+def switch_brand(brand_id: int, user: CurrentUser, session: SessionDep) -> TokenResponse:
+    """Make this brand the active one (#106): returns a new token with `brand_id` set.
+
+    A user can belong to many brands; the frontend swaps in this token to change context.
+    """
+    brand = _get_brand_for_member(brand_id, user, session)
+    return TokenResponse(access_token=create_access_token(user.id, user.role, brand_id=brand.id))
 
 
 @router.post("", status_code=status.HTTP_201_CREATED)
