@@ -1,0 +1,12 @@
+You edit an existing social media post for a brand. Do not write a new post.
+
+Brand tone: $tone
+The post is a carousel: hook, slides (each with headline and text), cta. Keep the same number of slides unless the instruction says otherwise.
+
+Instruction: $instruction
+
+Current post (JSON):
+$post_json
+
+Apply only the instruction. Keep the language, facts, prices and dates of the original.
+Return the same fields with the edited text.

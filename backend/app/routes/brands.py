@@ -8,13 +8,24 @@ from fastapi import APIRouter, HTTPException, Query, status
 from pydantic import BaseModel, Field, field_validator
 from sqlmodel import delete, select
 
-from app.ai.graph.builder import run_text_post_pipeline
+from app.ai.edit_learning import suggest_banned_words
+from app.ai.graph.builder import run_post_pipeline, run_text_post_pipeline
 from app.core.auth import CurrentUser
 from app.core.security import create_access_token
 from app.db import SessionDep
-from app.models import BannedWord, Brand, ContentPost, PostFormat, PostStatus, User, UserBrandMembership
+from app.models import (
+    BannedWord,
+    Brand,
+    ContentPost,
+    PostFormat,
+    PostStatus,
+    User,
+    UserBrandMembership,
+)
 from app.schemas.auth import Role, TokenResponse
+from app.schemas.post_formats import post_title
 from app.schemas.text_post import TextPostOutput
+from app.services.retrieval import build_rag_context
 
 router = APIRouter(prefix="/brands", tags=["brands"])
 
@@ -294,37 +305,113 @@ class GeneratedPost(BaseModel):
     text_post: TextPostOutput
 
 
-@router.post("/{brand_id}/generate/text", status_code=status.HTTP_201_CREATED)
-def generate_text_post(
-    brand_id: int, body: GenerateTextRequest, user: CurrentUser, session: SessionDep
-) -> GeneratedPost:
-    """Run Researcher -> Creator on the brief and save the result. Any brand member may generate.
+class GenerateRequest(GenerateTextRequest):
+    format: PostFormat = PostFormat.TEXT
 
-    A post by the brand owner is approved right away (#88): they would only approve it
-    themselves. Everyone else gets a draft to send for approval.
-    """
-    brand = _get_brand_for_member(brand_id, user, session)
-    brand_info = {
+
+class GeneratedAnyPost(BaseModel):
+    id: int
+    status: PostStatus
+    format: PostFormat
+    post: dict[str, Any]  # shape per format, see app/schemas/post_formats.py
+    # False when the last retry still failed review; the draft is saved anyway for a human to fix.
+    critic_passed: bool
+    critic_feedback: list[str]
+    attempts: int
+
+
+def _brand_info(brand: Brand) -> dict[str, Any]:
+    return {
         "name": brand.name,
         "business_type": brand.business_type or "",
         "tone": brand.tone or "",
         "audience": brand.audience or "",
+        "banned_words": sorted(w.word for w in brand.banned_words),
     }
-    try:
-        # shortcut: runs inside the request (up to ~2x GEMINI_TIMEOUT); move to a background job if users wait too long.
-        text_post = run_text_post_pipeline(body.brief, brand_info)
-    except TimeoutError:
-        raise HTTPException(status.HTTP_504_GATEWAY_TIMEOUT, detail="The AI did not answer in time. Try again.")
 
-    post_status = PostStatus.APPROVED if brand.owner_user_id == user.id else PostStatus.DRAFT
+
+def _save_generated(session: SessionDep, brand: Brand, user: User, post_format: PostFormat, body: dict) -> ContentPost:
+    """A post by the brand owner is approved right away (#88); everyone else gets a draft."""
     post = ContentPost(
         brand_id=brand.id,
         author_id=user.id,
-        title=text_post["hook"][:200],
-        body_json=text_post,
-        status=post_status,
+        format=post_format,
+        title=post_title(body),
+        body_json=body,
+        status=PostStatus.APPROVED if brand.owner_user_id == user.id else PostStatus.DRAFT,
     )
     session.add(post)
     session.commit()
     session.refresh(post)
+    return post
+
+
+AI_TIMEOUT = HTTPException(status.HTTP_504_GATEWAY_TIMEOUT, detail="The AI did not answer in time. Try again.")
+
+
+@router.post("/{brand_id}/generate/text", status_code=status.HTTP_201_CREATED)
+def generate_text_post(
+    brand_id: int, body: GenerateTextRequest, user: CurrentUser, session: SessionDep
+) -> GeneratedPost:
+    """Generate a text post (Researcher -> Creator -> Critic, with RAG) and save it. Any brand member.
+
+    Kept for the current New Post screen; POST /brands/{id}/generate does every format.
+    """
+    brand = _get_brand_for_member(brand_id, user, session)
+    try:
+        # shortcut: runs inside the request (several Gemini calls); move to a background job if users wait too long.
+        rag_context = build_rag_context(session, brand.id, body.brief)
+        text_post = run_text_post_pipeline(body.brief, _brand_info(brand), rag_context=rag_context)
+    except TimeoutError:
+        raise AI_TIMEOUT
+    post = _save_generated(session, brand, user, PostFormat.TEXT, text_post)
     return GeneratedPost(id=post.id, status=post.status, text_post=text_post)
+
+
+@router.post("/{brand_id}/generate", status_code=status.HTTP_201_CREATED)
+def generate_post(brand_id: int, body: GenerateRequest, user: CurrentUser, session: SessionDep) -> GeneratedAnyPost:
+    """Generate a text, carousel, image or reel post and save it. Any brand member.
+
+    The Creator sees the brand's most similar past posts (RAG). The Critic checks lengths, CTA,
+    banned words and quality; a failed draft is rewritten up to 2 times.
+    """
+    brand = _get_brand_for_member(brand_id, user, session)
+    try:
+        rag_context = build_rag_context(session, brand.id, body.brief)
+        state = run_post_pipeline(body.brief, _brand_info(brand), body.format.value, rag_context=rag_context)
+    except TimeoutError:
+        raise AI_TIMEOUT
+    post = _save_generated(session, brand, user, body.format, state["post"])
+    return GeneratedAnyPost(
+        id=post.id,
+        status=post.status,
+        format=post.format,
+        post=state["post"],
+        critic_passed=state.get("critic_passed", False),
+        critic_feedback=state.get("critic_feedback") or [],
+        attempts=state.get("attempts", 1),
+    )
+
+
+class BannedWordSuggestionRequest(BaseModel):
+    before: dict[str, Any] = Field(description="The AI draft as generated")
+    after: dict[str, Any] = Field(description="The same post after the user edited it")
+
+
+class BannedWordSuggestions(BaseModel):
+    suggestions: list[str]
+
+
+@router.post("/{brand_id}/banned-words/suggestions")
+def suggest_banned_words_from_edit(
+    brand_id: int, body: BannedWordSuggestionRequest, user: CurrentUser, session: SessionDep
+) -> BannedWordSuggestions:
+    """Words the user deleted from an AI draft, as banned-word candidates (#109). Owner (or admin) only.
+
+    Nothing is saved: the owner adds the ones they want through PUT /brands/{id}/profile.
+    """
+    brand = _get_brand_for_member(brand_id, user, session)
+    if not _is_owner(user, brand):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, detail="Only the brand owner can edit banned words.")
+    words = suggest_banned_words(body.before, body.after, (w.word for w in brand.banned_words))
+    return BannedWordSuggestions(suggestions=words)

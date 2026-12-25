@@ -11,6 +11,7 @@ from app.models.brand import Brand
 from app.models.brand_membership import UserBrandMembership
 from app.models.content_post import ContentPost, PostFormat, PostStatus
 from app.models.past_post import PastPost
+from app.models.post_embedding import PostEmbedding
 from app.models.user import User
 
 __all__ = [
@@ -20,6 +21,7 @@ __all__ = [
     "ContentPost",
     "Decision",
     "PastPost",
+    "PostEmbedding",
     "PostFormat",
     "PostStatus",
     "User",
