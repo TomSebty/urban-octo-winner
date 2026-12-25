@@ -105,8 +105,8 @@ Brand owners upload a CSV or Excel file of posts the brand already published
 
 ## AI agents (Researcher → Creator)
 
-There is **no HTTP generate route yet** (#57 / #58). Backend routes should call the
-nodes in `app/ai/graph/` directly (keep HTTP thin).
+The full AI guide (RAG, Critic loop, all formats, AI edit, eval, how to test) is in
+[`docs/AI.md`](../docs/AI.md). Routes call `run_post_pipeline` in `app/ai/graph/` (keep HTTP thin).
 
 ### Env
 

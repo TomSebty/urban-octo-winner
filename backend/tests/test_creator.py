@@ -2,6 +2,7 @@ import pytest
 from pydantic import ValidationError
 
 from app.ai.graph.creator import build_creator_prompt, creator_node
+from app.schemas.post_formats import CarouselPostOutput, ImagePostOutput, ReelPostOutput
 from app.schemas.text_post import TextPostOutput
 
 
@@ -41,19 +42,42 @@ def test_build_creator_prompt_allows_empty_rag():
     assert "no past-post examples yet" in prompt
 
 
-def test_creator_node_rejects_non_text_post_type():
-    with pytest.raises(ValueError, match="only supports post_type='text'"):
-        creator_node(
-            {
-                "brief": "Friday challah",
-                "post_type": "carousel",
-                "goal": "x",
-                "audience": "y",
-                "angles": [],
-                "brand": {},
-            },
-            model=object(),
-        )
+def test_creator_node_rejects_unknown_post_type():
+    with pytest.raises(ValueError, match="Unknown post_type"):
+        creator_node({"brief": "x", "post_type": "story"}, model=object())
+
+
+@pytest.mark.parametrize(
+    "post_type, schema, sample",
+    [
+        ("carousel", CarouselPostOutput, {"hook": "How challah is made", "slides": [{"headline": "Flour", "text": "We start at 5."}, {"headline": "Braid", "text": "Six strands."}], "cta": "Pre-order now"}),
+        ("image", ImagePostOutput, {"image_prompt": "Golden challahs cooling on a rack", "caption": "Friday smells like this."}),
+        ("reel", ReelPostOutput, {"hook": "Watch this braid", "scenes": ["Hands roll dough", "Six strands braided"], "caption": "Friday ritual."}),
+    ],
+)
+def test_creator_uses_the_output_shape_of_each_format(post_type, schema, sample):
+    seen = []
+
+    class Model:
+        def with_structured_output(self, s, include_raw=False):
+            seen.append(s)
+            return type("S", (), {"invoke": lambda self, prompt: seen.append(prompt) or {"parsed": s(**sample), "raw": None}})()
+
+    out = creator_node({"brief": "Friday challah", "post_type": post_type, "brand": {}}, model=Model())
+
+    assert seen[0] is schema
+    assert f"Format: {post_type}" in seen[1]
+    assert schema.model_validate(out["post"]).model_dump() == schema(**sample).model_dump()
+    assert out["attempts"] == 1
+
+
+def test_creator_prompt_includes_critic_feedback():
+    prompt = build_creator_prompt(
+        brief="x", post_type="text", goal="", audience="", angles=[], brand={},
+        feedback=["body is 12 characters; write at least 40."],
+    )
+    assert "Fix these problems" in prompt
+    assert "write at least 40" in prompt
 
 
 class _FakeRaw:
@@ -91,7 +115,7 @@ def test_creator_node_fills_text_post_with_mocked_model():
         },
         model=_FakeModel(),
     )
-    assert out["text_post"]["hook"].startswith("Stop scrolling")
-    assert out["text_post"]["cta"]
+    assert out["post"]["hook"].startswith("Stop scrolling")
+    assert out["post"]["cta"]
     assert out["creator_raw_response"] == _FakeRaw.content
-    TextPostOutput.model_validate(out["text_post"])
+    TextPostOutput.model_validate(out["post"])

@@ -32,3 +32,32 @@ def test_nested_json_is_flattened():
 
 def test_blank_banned_words_are_ignored():
     assert find_banned_words(POST, ["", "   "]) == []
+
+
+# --- check_rules (#73) ---
+from app.ai.critic import check_rules  # noqa: E402
+
+
+def test_check_rules_passes_a_good_text_post():
+    assert check_rules({"hook": "x" * 10, "body": "y" * 40, "cta": "z" * 5}, "text") == []
+
+
+def test_check_rules_flags_length_edges_and_missing_cta():
+    issues = check_rules({"hook": "x" * 9, "body": "y" * 2201, "cta": " "}, "text")
+    assert [(i.field, i.code) for i in issues] == [("cta", "missing_cta"), ("hook", "too_short"), ("body", "too_long")]
+
+
+def test_check_rules_checks_every_carousel_slide_and_reel_scene():
+    carousel = {"hook": "x" * 10, "slides": [{"headline": "a", "text": "y" * 10}, {"headline": "b", "text": "short"}], "cta": "Order now"}
+    assert [i.field for i in check_rules(carousel, "carousel")] == ["slides[1].text"]
+    reel = {"hook": "Watch", "scenes": ["tiny", "y" * 10], "caption": "c" * 20}
+    assert [i.field for i in check_rules(reel, "reel")] == ["scenes[0]"]
+
+
+def test_check_rules_does_not_need_a_cta_for_image_posts():
+    assert check_rules({"image_prompt": "p" * 20, "caption": "c" * 20, "cta": ""}, "image") == []
+
+
+def test_check_rules_reports_banned_words():
+    issues = check_rules({"hook": "x" * 10, "body": "Cheap bread " * 4, "cta": "Order now"}, "text", ["cheap"])
+    assert [i.code for i in issues] == ["banned_word"]

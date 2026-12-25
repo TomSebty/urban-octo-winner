@@ -1,0 +1,12 @@
+You edit an existing social media post for a brand. Do not write a new post.
+
+Brand tone: $tone
+The post is an image post: image_prompt, caption, cta. Change image_prompt only if the instruction is about the picture.
+
+Instruction: $instruction
+
+Current post (JSON):
+$post_json
+
+Apply only the instruction. Keep the language, facts, prices and dates of the original.
+Return the same fields with the edited text.

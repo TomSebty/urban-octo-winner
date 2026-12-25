@@ -212,7 +212,7 @@ def test_owner_generates_an_approved_post_and_passes_the_brand(client, session, 
     assert r.status_code == 201
     assert r.json()["text_post"] == POST_OUT
     assert r.json()["status"] == "approved"
-    assert calls == [("Friday challah", {"name": "Cafe Dana", "business_type": "", "tone": "Warm", "audience": ""})]
+    assert calls == [("Friday challah", {"name": "Cafe Dana", "business_type": "", "tone": "Warm", "audience": "", "banned_words": []})]
     post = session.get(ContentPost, r.json()["id"])
     # The owner's own post skips the approval queue (#88).
     assert (post.title, post.status, post.author_id, post.body_json) == ("Smell that?", PostStatus.APPROVED, owner.id, POST_OUT)
@@ -335,3 +335,98 @@ def test_post_detail_for_brand_members_only(client, session, owner, brand):
     outsider = make_user(session, "out@example.com", Role.CREATOR)
     assert client.get(f"/posts/{post.id}", headers=auth(outsider)).status_code == 403
     assert client.get("/posts/9999", headers=auth(owner)).status_code == 404
+
+
+# --- Any-format generation (#66, #75), AI edit (#77), edit learning (#109), image stub (#113) ---
+from app.models import PostFormat  # noqa: E402
+
+CAROUSEL = {"hook": "How challah is made", "slides": [{"headline": "Flour", "text": "We start at 5."}], "cta": "Pre-order"}
+
+
+def test_generate_any_format_saves_the_post_and_critic_result(client, session, owner, brand, monkeypatch):
+    calls = []
+
+    def fake_pipeline(brief, info, post_type, rag_context=""):
+        calls.append(post_type)
+        return {"post": CAROUSEL, "critic_passed": True, "critic_feedback": [], "attempts": 2}
+
+    monkeypatch.setattr("app.routes.brands.run_post_pipeline", fake_pipeline)
+    r = client.post(f"/brands/{brand.id}/generate", json={"brief": "Challah steps", "format": "carousel"}, headers=auth(owner))
+
+    assert r.status_code == 201, r.text
+    assert calls == ["carousel"]
+    assert (r.json()["format"], r.json()["post"], r.json()["attempts"], r.json()["critic_passed"]) == ("carousel", CAROUSEL, 2, True)
+    post = session.get(ContentPost, r.json()["id"])
+    assert (post.format, post.title, post.body_json) == (PostFormat.CAROUSEL, "How challah is made", CAROUSEL)
+
+
+def test_generate_any_format_rejects_unknown_format(client, owner, brand):
+    r = client.post(f"/brands/{brand.id}/generate", json={"brief": "x", "format": "story"}, headers=auth(owner))
+    assert r.status_code == 422
+
+
+def make_draft(session, brand, author, fmt=PostFormat.TEXT, body=None, status=PostStatus.DRAFT):
+    post = ContentPost(brand_id=brand.id, author_id=author.id, title="h", status=status, format=fmt,
+                       body_json=body or {"hook": "h", "body": "b", "cta": "c"})
+    session.add(post)
+    session.commit()
+    return post
+
+
+def test_edit_ai_rewrites_the_draft(client, session, owner, brand, monkeypatch):
+    calls = []
+    new = {"hook": "Shorter hook", "body": "Short body", "cta": "Go"}
+    monkeypatch.setattr("app.routes.posts.edit_post", lambda body, fmt, instruction, info: calls.append(instruction) or new)
+    post = make_draft(session, brand, owner)
+
+    r = client.post(f"/posts/{post.id}/edit-ai", json={"action": "shorter"}, headers=auth(owner))
+    assert r.status_code == 200, r.text
+    assert "shorter" in calls[0]
+    session.refresh(post)
+    assert (post.title, post.body_json) == ("Shorter hook", new)
+
+    r = client.post(f"/posts/{post.id}/edit-ai", json={"action": "custom", "custom_prompt": "Mention Friday"}, headers=auth(owner))
+    assert r.status_code == 200 and calls[1] == "Mention Friday"
+
+
+def test_edit_ai_guards(client, session, owner, brand, monkeypatch):
+    monkeypatch.setattr("app.routes.posts.edit_post", lambda *a: (_ for _ in ()).throw(TimeoutError()))
+    post = make_draft(session, brand, owner)
+    url = f"/posts/{post.id}/edit-ai"
+    assert client.post(url, json={"action": "custom"}, headers=auth(owner)).status_code == 422
+    assert client.post(url, json={"action": "shorter"}, headers=auth(owner)).status_code == 504
+
+    creator = make_user(session, "creator@example.com", Role.CREATOR)
+    session.add(UserBrandMembership(user_id=creator.id, brand_id=brand.id))
+    session.commit()
+    assert client.post(url, json={"action": "shorter"}, headers=auth(creator)).status_code == 403
+
+    approved = make_draft(session, brand, owner, status=PostStatus.APPROVED)
+    assert client.post(f"/posts/{approved.id}/edit-ai", json={"action": "shorter"}, headers=auth(owner)).status_code == 409
+
+
+def test_banned_word_suggestions_are_owner_only_and_skip_existing(client, session, owner, brand):
+    client.put(f"/brands/{brand.id}/profile", json={"tone": "Warm", "banned_words": ["sale"]}, headers=auth(owner))
+    body = {"before": {"body": "Cheap cheap sale bread"}, "after": {"body": "Fresh bread"}}
+
+    r = client.post(f"/brands/{brand.id}/banned-words/suggestions", json=body, headers=auth(owner))
+    assert r.status_code == 200 and r.json() == {"suggestions": ["cheap"]}
+
+    creator = make_user(session, "creator@example.com", Role.CREATOR)
+    session.add(UserBrandMembership(user_id=creator.id, brand_id=brand.id))
+    session.commit()
+    assert client.post(f"/brands/{brand.id}/banned-words/suggestions", json=body, headers=auth(creator)).status_code == 403
+
+
+def test_generate_image_stub(client, session, owner, brand, monkeypatch):
+    image = make_draft(session, brand, owner, PostFormat.IMAGE, {"image_prompt": "Golden challah", "caption": "c"})
+    text = make_draft(session, brand, owner)
+    url = f"/posts/{image.id}/generate-image"
+
+    monkeypatch.delenv("IMAGE_GENERATION_ENABLED", raising=False)
+    assert client.post(url, headers=auth(owner)).status_code == 501
+    monkeypatch.setenv("IMAGE_GENERATION_ENABLED", "true")
+    r = client.post(url, headers=auth(owner))
+    assert r.status_code == 200 and r.json()["prompt"] == "Golden challah"
+    assert r.json()["image_url"].startswith("https://placehold.co/")
+    assert client.post(f"/posts/{text.id}/generate-image", headers=auth(owner)).status_code == 409
