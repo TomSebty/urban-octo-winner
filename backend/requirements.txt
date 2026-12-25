@@ -164,6 +164,8 @@ python-dotenv==1.2.4
     # via
     #   brandvoice-backend
     #   uvicorn
+python-multipart==0.0.37
+    # via brandvoice-backend
 pyyaml==6.0.4
     # via
     #   langchain-core

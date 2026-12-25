@@ -5,17 +5,21 @@ const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 /** An error response from the API: the HTTP status plus the server's `detail` message. */
 export class ApiError extends Error {
   status: number;
+  /** The server's reason code, when it sends `detail: { code, message }` (e.g. file uploads). */
+  code?: string;
 
-  constructor(status: number, message: string) {
+  constructor(status: number, message: string, code?: string) {
     super(message);
     this.status = status;
+    this.code = code;
   }
 }
 
 // No automatic retries: a failed request fails once and the screen decides what to show.
 export async function apiFetch<T>(path: string, options: RequestInit = {}): Promise<T> {
   const headers = new Headers(options.headers);
-  headers.set("Content-Type", "application/json");
+  // A file upload (FormData) keeps the browser's own multipart Content-Type, which carries the boundary.
+  if (!(options.body instanceof FormData)) headers.set("Content-Type", "application/json");
   const token = getAccessToken();
   if (token) headers.set("Authorization", `Bearer ${token}`);
 
@@ -31,9 +35,13 @@ export async function apiFetch<T>(path: string, options: RequestInit = {}): Prom
   }
 
   if (!response.ok) {
-    // FastAPI sends { detail: "..." }; validation errors send a list, so fall back to a generic message.
-    const message = typeof data?.detail === "string" ? data.detail : "Request failed";
-    throw new ApiError(response.status, message);
+    // FastAPI sends { detail: "..." }, or { detail: { code, message } } when the screen needs the reason.
+    // Validation errors send a list, so fall back to a generic message.
+    const detail = data?.detail;
+    const message =
+      typeof detail === "string" ? detail : typeof detail?.message === "string" ? detail.message : "Request failed";
+    const code = typeof detail?.code === "string" ? detail.code : undefined;
+    throw new ApiError(response.status, message, code);
   }
   return data as T;
 }

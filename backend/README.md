@@ -97,6 +97,12 @@ uv run uvicorn app.main:app --reload
 Check that the API is up at <http://localhost:8000/health> (no database needed),
 and the database connection at <http://localhost:8000/health/db>.
 
+## Past posts upload
+
+Brand owners upload a CSV or Excel file of posts the brand already published
+(`POST /brands/{brand_id}/ingest/csv`). The file format, limits and responses are in
+[`docs/INGEST.md`](../docs/INGEST.md).
+
 ## AI agents (Researcher → Creator)
 
 There is **no HTTP generate route yet** (#57 / #58). Backend routes should call the

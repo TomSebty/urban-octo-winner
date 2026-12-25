@@ -1,16 +1,18 @@
 """Auth routes: register (#26), login (#27), and who am I."""
 
 from functools import cache
+from typing import Annotated
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import select
 
-from app.core.auth import CurrentUser
+from app.core.auth import CurrentUser, get_token_payload
 from app.core.security import create_access_token, hash_password, verify_password
 from app.db import SessionDep
-from app.models import User
-from app.schemas.auth import LoginRequest, RegisterRequest, TokenResponse, UserOut
+from app.models import Brand, User
+from app.routes.brands import can_access_brand
+from app.schemas.auth import LoginRequest, RegisterRequest, TokenPayload, TokenResponse, UserOut
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -50,9 +52,19 @@ def register(body: RegisterRequest, session: SessionDep) -> UserOut:
 
 
 @router.get("/me")
-def me(user: CurrentUser) -> UserOut:
-    """The logged-in user."""
-    return UserOut(id=user.id, email=user.email, role=user.role)
+def me(
+    user: CurrentUser,
+    payload: Annotated[TokenPayload, Depends(get_token_payload)],
+    session: SessionDep,
+) -> UserOut:
+    """The logged-in user, with the active brand from their token (#106)."""
+    active_brand_id = None
+    if payload.brand_id is not None:
+        brand = session.get(Brand, payload.brand_id)
+        # Drop it if the brand was deleted or the user was removed from it since the switch.
+        if brand is not None and can_access_brand(brand, user, session):
+            active_brand_id = brand.id
+    return UserOut(id=user.id, email=user.email, role=user.role, active_brand_id=active_brand_id)
 
 
 @router.post("/login")
