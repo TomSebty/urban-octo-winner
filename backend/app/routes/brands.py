@@ -1,13 +1,14 @@
 """Brand routes: create a brand (#39), read (#37) and update (#38) its profile, list its posts (#61),
-generate a text post (#58)."""
+generate a text post (#58) and report critic warnings (#76)."""
 
 from datetime import date, datetime, time, timedelta, timezone
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Query, status
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlmodel import delete, select
 
+from app.ai.critic import Violation, find_banned_words
 from app.ai.graph.builder import run_text_post_pipeline
 from app.core.auth import CurrentUser
 from app.core.security import create_access_token
@@ -288,20 +289,45 @@ class GenerateTextRequest(BaseModel):
 
 
 class GeneratedPost(BaseModel):
+    model_config = ConfigDict(
+        json_schema_extra={
+            "example": {
+                "id": 12,
+                "status": "draft",
+                "text_post": {
+                    "hook": "Smell that?",
+                    "body": "Cheap challah, fresh at 7am.",
+                    "cta": "Order by Thursday.",
+                },
+                "warnings": [{"word": "cheap", "field": "body"}],
+            }
+        }
+    )
+
     id: int
     # approved when the brand owner made it (#88), else draft.
     status: PostStatus
     text_post: TextPostOutput
+    # Banned words the critic found (#76); empty when the post is clean.
+    warnings: list[Violation]
 
 
 @router.post("/{brand_id}/generate/text", status_code=status.HTTP_201_CREATED)
 def generate_text_post(
-    brand_id: int, body: GenerateTextRequest, user: CurrentUser, session: SessionDep
+    brand_id: int,
+    body: GenerateTextRequest,
+    user: CurrentUser,
+    session: SessionDep,
+    strict: bool = Query(default=False, description="Reject a post that fails the critic (422) instead of saving it."),
 ) -> GeneratedPost:
     """Run Researcher -> Creator on the brief and save the result. Any brand member may generate.
 
     A post by the brand owner is approved right away (#88): they would only approve it
     themselves. Everyone else gets a draft to send for approval.
+
+    The critic then looks for the brand's banned words (#76). By default the post is still
+    saved and each hit is listed in `warnings`. With `?strict=true` a post with hits is not
+    saved: the answer is 422 with `detail: {"message", "warnings"}`.
     """
     brand = _get_brand_for_member(brand_id, user, session)
     brand_info = {
@@ -316,6 +342,16 @@ def generate_text_post(
     except TimeoutError:
         raise HTTPException(status.HTTP_504_GATEWAY_TIMEOUT, detail="The AI did not answer in time. Try again.")
 
+    warnings = find_banned_words(text_post, sorted(w.word for w in brand.banned_words))
+    if strict and warnings:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail={
+                "message": "The generated post contains banned words.",
+                "warnings": [w.model_dump() for w in warnings],
+            },
+        )
+
     post_status = PostStatus.APPROVED if brand.owner_user_id == user.id else PostStatus.DRAFT
     post = ContentPost(
         brand_id=brand.id,
@@ -327,4 +363,4 @@ def generate_text_post(
     session.add(post)
     session.commit()
     session.refresh(post)
-    return GeneratedPost(id=post.id, status=post.status, text_post=text_post)
+    return GeneratedPost(id=post.id, status=post.status, text_post=text_post, warnings=warnings)
