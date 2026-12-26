@@ -11,7 +11,7 @@ from sqlmodel import Session, SQLModel, create_engine, select
 from app.core.security import create_access_token
 from app.db import get_session
 from app.main import app
-from app.models import Brand, ContentPost, PostStatus, User, UserBrandMembership
+from app.models import BannedWord, Brand, ContentPost, PostStatus, User, UserBrandMembership
 from app.schemas.auth import Role
 
 SECRET = "test-secret-that-is-at-least-32-bytes-long"
@@ -257,6 +257,61 @@ def test_generate_rejects_blank_brief_and_outsiders(client, session, owner, bran
     assert client.post(f"/brands/{brand.id}/generate/text", json={"brief": "   "}, headers=auth(owner)).status_code == 422
     outsider = make_user(session, "outsider@example.com", Role.CREATOR)
     assert client.post(f"/brands/{brand.id}/generate/text", json={"brief": "x"}, headers=auth(outsider)).status_code == 403
+
+
+# --- Critic warnings (#76) ---
+
+
+def ban(session, brand, *words):
+    session.add_all(BannedWord(brand_id=brand.id, word=w) for w in words)
+    session.commit()
+
+
+# **_ : the pipeline may be given more keyword arguments than these tests care about.
+def fake_pipeline(brief, info, **_):
+    return POST_OUT
+
+
+@pytest.mark.parametrize("strict", [False, True])
+def test_clean_post_has_no_warnings_and_is_saved(client, session, owner, brand, monkeypatch, strict):
+    monkeypatch.setattr("app.routes.brands.run_text_post_pipeline", fake_pipeline)
+    ban(session, brand, "cheap")
+    r = client.post(
+        f"/brands/{brand.id}/generate/text", params={"strict": strict}, json={"brief": "x"}, headers=auth(owner)
+    )
+    assert r.status_code == 201
+    assert r.json()["warnings"] == []
+    assert session.get(ContentPost, r.json()["id"]) is not None
+
+
+def test_banned_words_are_returned_as_warnings_and_post_is_saved(client, session, owner, brand, monkeypatch):
+    monkeypatch.setattr("app.routes.brands.run_text_post_pipeline", fake_pipeline)
+    ban(session, brand, "thursday", "CHALLAH")
+    r = client.post(f"/brands/{brand.id}/generate/text", json={"brief": "x"}, headers=auth(owner))
+    assert r.status_code == 201
+    assert r.json()["warnings"] == [{"word": "CHALLAH", "field": "body"}, {"word": "thursday", "field": "cta"}]
+    assert session.get(ContentPost, r.json()["id"]).body_json == POST_OUT
+
+
+def test_strict_rejects_banned_words_and_saves_nothing(client, session, owner, brand, monkeypatch):
+    monkeypatch.setattr("app.routes.brands.run_text_post_pipeline", fake_pipeline)
+    ban(session, brand, "challah")
+    r = client.post(
+        f"/brands/{brand.id}/generate/text", params={"strict": True}, json={"brief": "x"}, headers=auth(owner)
+    )
+    assert r.status_code == 422
+    assert r.json()["detail"]["warnings"] == [{"word": "challah", "field": "body"}]
+    assert session.exec(select(ContentPost)).all() == []
+
+
+def test_another_brands_banned_words_do_not_count(client, session, owner, brand, monkeypatch):
+    monkeypatch.setattr("app.routes.brands.run_text_post_pipeline", fake_pipeline)
+    other = Brand(name="Other", owner_user_id=owner.id)
+    session.add(other)
+    session.commit()
+    ban(session, other, "challah")
+    r = client.post(f"/brands/{brand.id}/generate/text", json={"brief": "x"}, headers=auth(owner))
+    assert r.json()["warnings"] == []
 
 
 # --- Sign-up and team (#26) ---
