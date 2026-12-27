@@ -2,7 +2,7 @@
 generate a text post (#58)."""
 
 from datetime import date, datetime, time, timedelta, timezone
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, HTTPException, Query, status
 from pydantic import BaseModel, Field, field_validator
@@ -38,6 +38,9 @@ class BrandCreated(BaseModel):
 class BrandSummary(BaseModel):
     id: int
     name: str
+    role: Literal[Role.OWNER, Role.CREATOR] = Field(
+        description="The current user's role on this brand: its owner, or a creator on its team."
+    )
 
 
 class BrandProfile(BaseModel):
@@ -115,15 +118,26 @@ def _profile(brand: Brand, user: User) -> BrandProfile:
 
 
 @router.get("")
-def list_my_brands(user: CurrentUser, session: SessionDep) -> list[BrandSummary]:
-    """Brands the current user owns or is a member of, oldest first."""
+def list_my_brands(
+    user: CurrentUser,
+    session: SessionDep,
+    # Defaults to the maximum, so screens that don't page still get every brand.
+    limit: int = Query(default=100, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+) -> list[BrandSummary]:
+    """Brands the current user owns or is a member of, oldest first, with their role on each (#108)."""
     member_of = select(UserBrandMembership.brand_id).where(UserBrandMembership.user_id == user.id)
     brands = session.exec(
         select(Brand)
         .where((Brand.owner_user_id == user.id) | Brand.id.in_(member_of))
         .order_by(Brand.id)
+        .offset(offset)
+        .limit(limit)
     ).all()
-    return [BrandSummary(id=b.id, name=b.name) for b in brands]
+    return [
+        BrandSummary(id=b.id, name=b.name, role=Role.OWNER if b.owner_user_id == user.id else Role.CREATOR)
+        for b in brands
+    ]
 
 
 @router.post("/{brand_id}/switch")

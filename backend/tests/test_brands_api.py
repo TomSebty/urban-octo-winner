@@ -148,8 +148,8 @@ def test_list_my_brands_shows_owned_and_member_brands_only(client, session, owne
     session.add(UserBrandMembership(user_id=creator.id, brand_id=brand.id))
     session.commit()
 
-    assert client.get("/brands", headers=auth(owner)).json() == [{"id": brand.id, "name": "Cafe Dana"}]
-    assert client.get("/brands", headers=auth(creator)).json() == [{"id": brand.id, "name": "Cafe Dana"}]
+    assert client.get("/brands", headers=auth(owner)).json() == [{"id": brand.id, "name": "Cafe Dana", "role": "owner"}]
+    assert client.get("/brands", headers=auth(creator)).json() == [{"id": brand.id, "name": "Cafe Dana", "role": "creator"}]
 
 
 def test_can_edit_is_true_for_owner_only(client, session, owner, brand):

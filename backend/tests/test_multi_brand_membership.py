@@ -158,3 +158,44 @@ def test_active_brand_dropped_after_removal_from_brand(client, session, setup):
     session.commit()
 
     assert client.get("/auth/me", headers=bearer(token)).json()["active_brand_id"] is None
+
+
+# --- Brand list for the switcher (#108) ---
+
+
+def test_role_is_per_brand(client, session, setup):
+    # Owns "Cafe" and "Other", and is also on the team of someone else's "Bakery".
+    owner_b = setup["owner_b"]
+    session.add(UserBrandMembership(user_id=owner_b.id, brand_id=setup["bakery"].id))
+    # A membership on their own brand must not list it twice or hide that they own it.
+    session.add(UserBrandMembership(user_id=owner_b.id, brand_id=setup["cafe"].id))
+    session.commit()
+
+    r = client.get("/brands", headers=bearer(login_token(owner_b)))
+
+    assert r.json() == [
+        {"id": setup["bakery"].id, "name": "Bakery", "role": "creator"},
+        {"id": setup["cafe"].id, "name": "Cafe", "role": "owner"},
+        {"id": setup["other"].id, "name": "Other", "role": "owner"},
+    ]
+
+
+def test_brand_list_pages_do_not_overlap(client, setup):
+    headers = bearer(login_token(setup["creator"]))
+
+    def names(**params):
+        return [b["name"] for b in client.get("/brands", params=params, headers=headers).json()]
+
+    assert names(limit=1) == ["Bakery"]
+    assert names(limit=1, offset=1) == ["Cafe"]
+    assert names(limit=1, offset=2) == []
+
+
+@pytest.mark.parametrize("params", [{"limit": 0}, {"limit": 101}, {"offset": -1}])
+def test_brand_list_rejects_bad_paging(client, setup, params):
+    r = client.get("/brands", params=params, headers=bearer(login_token(setup["creator"])))
+    assert r.status_code == 422
+
+
+def test_brand_list_requires_login(client):
+    assert client.get("/brands").status_code == 401
