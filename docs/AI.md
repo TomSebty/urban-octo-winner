@@ -86,6 +86,10 @@ Open <http://localhost:8000/docs> and do the following:
 
 Quick live check of the graph alone: `RUN_LIVE_GEMINI=1 uv run pytest tests/test_live_text_flow.py -s`.
 
+A short live report with real inputs/outputs: [`GEMINI_LIVE_SMOKE_REPORT.md`](GEMINI_LIVE_SMOKE_REPORT.md) (regenerate with `uv run python -m eval.smoke_live`).
+
+**Local Docker + UI:** [`DOCKER_LOCAL.md`](DOCKER_LOCAL.md).
+
 ### 3. Baseline and eval
 
 ```bash

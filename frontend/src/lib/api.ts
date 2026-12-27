@@ -1,4 +1,5 @@
 import { clearAccessToken, getAccessToken } from "@/lib/auth-storage";
+import type { CriticWarning } from "@/lib/post-formats";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 
@@ -7,11 +8,14 @@ export class ApiError extends Error {
   status: number;
   /** The server's reason code, when it sends `detail: { code, message }` (e.g. file uploads). */
   code?: string;
+  /** Banned-word hits when generate returned 422 with ?strict=true (#76). */
+  warnings?: CriticWarning[];
 
-  constructor(status: number, message: string, code?: string) {
+  constructor(status: number, message: string, code?: string, warnings?: CriticWarning[]) {
     super(message);
     this.status = status;
     this.code = code;
+    this.warnings = warnings;
   }
 }
 
@@ -41,7 +45,8 @@ export async function apiFetch<T>(path: string, options: RequestInit = {}): Prom
     const message =
       typeof detail === "string" ? detail : typeof detail?.message === "string" ? detail.message : "Request failed";
     const code = typeof detail?.code === "string" ? detail.code : undefined;
-    throw new ApiError(response.status, message, code);
+    const warnings = Array.isArray(detail?.warnings) ? (detail.warnings as CriticWarning[]) : undefined;
+    throw new ApiError(response.status, message, code, warnings);
   }
   return data as T;
 }

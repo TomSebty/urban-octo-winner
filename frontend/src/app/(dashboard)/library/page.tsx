@@ -5,11 +5,13 @@ import Link from "next/link";
 import { FileText } from "lucide-react";
 import { buttonVariants } from "@/components/ui/button";
 import { apiFetch } from "@/lib/api";
+import { FORMAT_LABELS, type PostFormat } from "@/lib/post-formats";
 import { STATUS_LABELS, type PostStatus } from "@/lib/post-status";
 
 type Post = {
   id: number;
   title: string;
+  format: PostFormat;
   status: PostStatus;
   updated_at: string;
 };
@@ -67,6 +69,7 @@ export default function LibraryPage() {
               >
                 <span className="font-semibold">{post.title}</span>
                 <span className="flex items-center gap-4 text-sm text-muted-foreground">
+                  <span className="rounded-full bg-primary/10 px-3 py-1">{FORMAT_LABELS[post.format]}</span>
                   <span className="rounded-full bg-muted px-3 py-1">{STATUS_LABELS[post.status]}</span>
                   {new Date(post.updated_at).toLocaleDateString("he-IL")}
                 </span>
