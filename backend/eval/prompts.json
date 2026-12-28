@@ -1,0 +1,50 @@
+{
+  "version": 1,
+  "brand": {
+    "name": "Dana's Bakery",
+    "business_type": "neighborhood bakery",
+    "tone": "warm, family-style, light humor",
+    "audience": "young families in the neighborhood",
+    "banned_words": ["cheap", "sale"],
+    "past_posts": [
+      "Friday starts here at 5:30 with the first dough. By 7 the challahs are on the shelf.",
+      "The sweet raisin challah is back for this Shabbat! Pre-ordered? We saved yours.",
+      "Kids braiding challah at our Friday workshop: the sweetest thing we saw all week.",
+      "Hot cheese bourekas out of the oven every hour on the hour. Say hello to a good morning.",
+      "The chocolate babka sold out by 10. Tomorrow we bake double, promise!",
+      "Closed for the holiday, back on Sunday at 7 with fresh sourdough."
+    ]
+  },
+  "prompts": [
+    {"id": 1, "format": "text", "brief": "Friday challah that makes the whole house smell like Shabbat morning"},
+    {"id": 2, "format": "text", "brief": "New pistachio rugelach, available from Thursday"},
+    {"id": 3, "format": "text", "brief": "We now open at 6:30 on weekdays for early commuters"},
+    {"id": 4, "format": "text", "brief": "Thank the neighborhood for 5 years of the bakery"},
+    {"id": 5, "format": "text", "brief": "Pre-order holiday cakes before Wednesday"},
+    {"id": 6, "format": "text", "brief": "Gluten-free bread is now baked every Tuesday"},
+    {"id": 7, "format": "text", "brief": "Rainy day: hot cocoa and a croissant combo"},
+    {"id": 8, "format": "text", "brief": "Meet Avi, our night baker"},
+    {"id": 9, "format": "text", "brief": "Kids challah-braiding workshop this Friday at 10"},
+    {"id": 10, "format": "text", "brief": "Sourdough starter giveaway for regulars"},
+    {"id": 11, "format": "text", "brief": "Back-to-school sandwich rolls for lunch boxes"},
+    {"id": 12, "format": "text", "brief": "Closed Monday for oven maintenance"},
+    {"id": 13, "format": "carousel", "brief": "How our challah is made, from flour to braid"},
+    {"id": 14, "format": "carousel", "brief": "5 pastries to try this winter"},
+    {"id": 15, "format": "carousel", "brief": "How to keep bread fresh at home"},
+    {"id": 16, "format": "carousel", "brief": "A day in the bakery, from 4am to closing"},
+    {"id": 17, "format": "carousel", "brief": "Our holiday menu and pre-order dates"},
+    {"id": 18, "format": "carousel", "brief": "Sourdough vs. yeast bread: what's the difference"},
+    {"id": 19, "format": "image", "brief": "Golden challahs cooling on the rack on Friday morning"},
+    {"id": 20, "format": "image", "brief": "The new pistachio rugelach close up"},
+    {"id": 21, "format": "image", "brief": "Holiday cake display in the window"},
+    {"id": 22, "format": "image", "brief": "Morning coffee and croissant at our corner table"},
+    {"id": 23, "format": "image", "brief": "Kids with flour on their faces at the workshop"},
+    {"id": 24, "format": "image", "brief": "Fresh sourdough loaves with a crackly crust"},
+    {"id": 25, "format": "reel", "brief": "Time-lapse of braiding a six-strand challah"},
+    {"id": 26, "format": "reel", "brief": "The first tray out of the oven at dawn"},
+    {"id": 27, "format": "reel", "brief": "Customers guess the secret ingredient in our babka"},
+    {"id": 28, "format": "reel", "brief": "Packing holiday orders in 30 seconds"},
+    {"id": 29, "format": "reel", "brief": "Behind the counter on a busy Friday"},
+    {"id": 30, "format": "reel", "brief": "Making cheese bourekas from scratch"}
+  ]
+}

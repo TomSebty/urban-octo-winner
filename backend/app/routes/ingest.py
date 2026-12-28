@@ -8,10 +8,20 @@ import logging
 import threading
 from collections import Counter
 
-from fastapi import APIRouter, File, HTTPException, Query, Request, UploadFile, status
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    File,
+    HTTPException,
+    Query,
+    Request,
+    UploadFile,
+    status,
+)
 from fastapi.routing import APIRoute
 from pydantic import BaseModel, Field
-from sqlmodel import select
+from sqlalchemy import Engine
+from sqlmodel import Session, select
 
 from app.core.auth import CurrentUser
 from app.db import SessionDep
@@ -39,6 +49,24 @@ _one_file_at_a_time = threading.Lock()
 MAX_FILE_BYTES = IngestSettings().max_file_bytes
 # The file plus the multipart wrapping around it (boundaries, the part's headers).
 MAX_REQUEST_BYTES = MAX_FILE_BYTES + 64 * 1024
+
+
+def embed_after_upload(bind: Engine, brand_id: int) -> None:
+    """Background task: embed the new past posts so RAG can use them (#47/#48).
+
+    Runs after the response is sent. A failure only means no examples yet; retry with
+    `python -m app.cli embed-posts <brand_id>`.
+    """
+    from app.services.embedding_service import (
+        embed_missing_past_posts,  # loads the Gemini client
+    )
+
+    try:
+        with Session(bind) as session:
+            count = embed_missing_past_posts(session, brand_id)
+        logger.info("Embedded %s past posts for brand %s", count, brand_id)
+    except Exception:
+        logger.exception("Embedding past posts for brand %s failed", brand_id)
 
 
 def _too_large(exc: IngestFileError) -> HTTPException:
@@ -114,6 +142,7 @@ def upload_past_posts(
     brand_id: int,
     user: CurrentUser,
     session: SessionDep,
+    background_tasks: BackgroundTasks,
     file: UploadFile = File(description="CSV or Excel (.xlsx) file with a column named `text`."),
     strict: bool = Query(
         default=False,
@@ -168,6 +197,8 @@ def upload_past_posts(
     session.commit()
 
     inserted = len(report.rows_to_insert)
+    if inserted:
+        background_tasks.add_task(embed_after_upload, session.get_bind(), brand_id)
     # Uploading a growing export again skips most of its rows as already uploaded. Those go last
     # (the sort is stable, so each group keeps its row order), where the cut cannot hide a real problem.
     issues = sorted(report.issues, key=lambda issue: issue.code == LEAST_INTERESTING)

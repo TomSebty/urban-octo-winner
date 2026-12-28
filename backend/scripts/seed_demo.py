@@ -11,7 +11,7 @@ from sqlmodel import Session, select
 
 from app.core.security import hash_password
 from app.db.session import engine
-from app.models import BannedWord, Brand, ContentPost, PostStatus, User, UserBrandMembership
+from app.models import BannedWord, Brand, ContentPost, PastPost, PostStatus, User, UserBrandMembership
 from app.schemas.auth import Role
 
 PASSWORD = "demo-pass-123"
@@ -44,6 +44,17 @@ POSTS = [
             "cta": "כתבו לנו בתגובות",
         },
     ),
+]
+
+# Posts the bakery published before BrandVoice, for RAG. Embed them with:
+#   python -m app.cli embed-posts <brand_id>
+PAST_POSTS = [
+    "בוקר שישי אצלנו מתחיל ב־5:30 עם הלישה הראשונה. עד 7 החלות כבר על המדף 🍞",
+    "החלה המתוקה עם הצימוקים חזרה לשבת הזאת! מי שהזמין מראש — שמרנו לכם.",
+    "ילדים שעוזרים לקלוע חלה בסדנת יום שישי — הדבר הכי מתוק שראינו השבוע 💛",
+    "בורקס גבינה חם יוצא כל שעה עגולה. תגידו שלום לבוקר טוב.",
+    "עוגת השמרים בשוקולד נגמרה עד 10. מחר נאפה כפול, מבטיחים!",
+    "סגורים בחג, פותחים ביום ראשון ב־7 עם לחם מחמצת טרי.",
 ]
 
 
@@ -88,6 +99,8 @@ def seed(session: Session) -> Brand:
             ContentPost(brand_id=brand.id, author_id=creator.id, title=body["hook"], status=status, body_json=body)
             for status, body in POSTS
         )
+    if session.exec(select(PastPost).where(PastPost.brand_id == brand.id)).first() is None:
+        session.add_all(PastPost(brand_id=brand.id, text=text) for text in PAST_POSTS)
     session.commit()
     return brand
 
@@ -96,3 +109,4 @@ if __name__ == "__main__":
     with Session(engine) as session:
         brand = seed(session)
         print(f"Demo ready: brand {brand.id}. Log in as {OWNER_EMAIL} or {CREATOR_EMAIL}, password {PASSWORD}")
+        print(f"For RAG examples run: python -m app.cli embed-posts {brand.id}")

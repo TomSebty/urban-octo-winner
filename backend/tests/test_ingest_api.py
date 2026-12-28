@@ -37,6 +37,14 @@ def jwt_secret(monkeypatch):
     monkeypatch.setenv("JWT_SECRET", SECRET)
 
 
+@pytest.fixture(autouse=True)
+def embed_calls(monkeypatch):
+    """Replaces the after-upload embedding (Gemini) with a recorder."""
+    calls = []
+    monkeypatch.setattr(ingest_routes, "embed_after_upload", lambda bind, brand_id: calls.append(brand_id))
+    return calls
+
+
 @pytest.fixture
 def session():
     engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
@@ -145,6 +153,13 @@ def test_owner_uploads_csv_and_rows_are_saved(client, session, owner, brand):
         (2, "Fresh bread at 7", {"date": "2025-03-01", "likes": "12"}),
         (3, "Second post", {}),
     ]
+
+
+def test_upload_schedules_embedding_only_when_rows_were_saved(client, owner, brand, embed_calls):
+    upload(client, brand, owner, b"text\nFresh bread at 7\n")
+    assert embed_calls == [brand.id]
+    upload(client, brand, owner, b"text\nFresh bread at 7\n")  # same file again: nothing new
+    assert embed_calls == [brand.id]
 
 
 def test_sample_xlsx_ingests(client, session, owner, brand):

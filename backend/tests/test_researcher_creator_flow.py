@@ -70,11 +70,11 @@ def test_researcher_then_creator_mocked_text_flow():
     final = {**state, **created}
     print(
         "\nCREATOR\n"
-        + json.dumps(final["text_post"], indent=2, ensure_ascii=False)
+        + json.dumps(final["post"], indent=2, ensure_ascii=False)
     )
 
     assert final["post_type"] == "text"
     assert final["goal"] == "drive Friday pre-orders"
     assert final["angles"]
-    TextPostOutput.model_validate(final["text_post"])
+    TextPostOutput.model_validate(final["post"])
     assert final["creator_raw_response"] == _CreatorRaw.content

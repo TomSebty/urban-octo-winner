@@ -3,6 +3,7 @@
 Usage (from the backend folder):
 
     uv run python -m app.cli create-admin admin@example.com
+    uv run python -m app.cli embed-posts 1      # embed brand 1's past posts for RAG
 """
 
 import argparse
@@ -63,7 +64,19 @@ def main(argv: list[str] | None = None) -> int:
         "create-admin", help="Create a system admin (one-time setup)."
     )
     create.add_argument("email", help="The new admin's email address.")
+    embed = commands.add_parser(
+        "embed-posts", help="Embed a brand's past posts that have no vector yet (RAG)."
+    )
+    embed.add_argument("brand_id", type=int)
     args = parser.parse_args(argv)
+
+    if args.command == "embed-posts":
+        from app.services.embedding_service import embed_missing_past_posts  # loads Gemini client
+
+        with Session(engine) as session:
+            count = embed_missing_past_posts(session, args.brand_id)
+        print(f"Embedded {count} past post(s) for brand {args.brand_id}.")
+        return 0
 
     try:
         password = prompt_password()

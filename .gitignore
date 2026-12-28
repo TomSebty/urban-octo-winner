@@ -37,6 +37,9 @@ htmlcov/
 .tox/
 .nox/
 
+# Eval run outputs (backend/eval/run_eval.py)
+backend/eval/results/
+
 # Node
 node_modules/
 npm-debug.log*

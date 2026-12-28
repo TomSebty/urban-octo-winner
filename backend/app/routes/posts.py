@@ -1,17 +1,31 @@
-"""Post routes: read one post (#116), submit it for approval (#86), approve / reject it (#87)."""
+"""Post routes: read one post (#116), submit it for approval (#86), approve / reject it (#87),
+AI edit (#77) and the image generation stub (#113)."""
 
+import os
 from datetime import datetime
+from enum import StrEnum
 from typing import Any
+from urllib.parse import quote
 
 from fastapi import APIRouter, HTTPException, status
 from pydantic import BaseModel, Field, field_validator
 from sqlmodel import select
 
+from app.ai.edit import QUICK_ACTIONS, edit_post
 from app.core.auth import CurrentUser
 from app.db import SessionDep
-from app.models import ApprovalDecision, Brand, ContentPost, Decision, PostFormat, PostStatus, User
+from app.models import (
+    ApprovalDecision,
+    Brand,
+    ContentPost,
+    Decision,
+    PostFormat,
+    PostStatus,
+    User,
+)
 from app.models.approval_decision import MAX_COMMENT_LENGTH
-from app.routes.brands import _get_brand_for_member
+from app.routes.brands import _brand_info, _get_brand_for_member
+from app.schemas.post_formats import post_title
 from app.services.notifications import NotificationsDep
 
 router = APIRouter(prefix="/posts", tags=["posts"])
@@ -157,3 +171,70 @@ def approve_post(
 def reject_post(post_id: int, body: RejectRequest, user: CurrentUser, session: SessionDep) -> PostDetail:
     """The brand owner rejects a pending post. A comment saying what to fix is required."""
     return _review(post_id, user, session, Decision.REJECTED, body.comment)
+
+
+class EditAction(StrEnum):
+    SHORTER = "shorter"
+    MORE_FORMAL = "more_formal"
+    MORE_CASUAL = "more_casual"
+    ADD_EMOJIS = "add_emojis"
+    CUSTOM = "custom"
+
+
+class EditAIRequest(BaseModel):
+    action: EditAction
+    custom_prompt: str | None = Field(default=None, max_length=500, description="Required when action is custom")
+
+
+@router.post("/{post_id}/edit-ai")
+def edit_post_with_ai(post_id: int, body: EditAIRequest, user: CurrentUser, session: SessionDep) -> PostDetail:
+    """Rewrite a draft with a quick action (shorter, more formal...) or a custom instruction (#77).
+
+    The post's author or the brand owner, on a draft or rejected post. Overwrites the draft.
+    """
+    post = _get_post_for_member(post_id, user, session)
+    brand = session.get(Brand, post.brand_id)
+    if user.id not in (post.author_id, brand.owner_user_id):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, detail="Only the author or the brand owner can edit this post.")
+    if post.status not in SUBMITTABLE:
+        raise HTTPException(status.HTTP_409_CONFLICT, detail=f"A {post.status} post cannot be edited.")
+    if body.action == EditAction.CUSTOM:
+        instruction = (body.custom_prompt or "").strip()
+        if not instruction:
+            raise HTTPException(422, detail="custom_prompt is required for a custom edit.")
+    else:
+        instruction = QUICK_ACTIONS[body.action.value]
+
+    try:
+        new_body = edit_post(post.body_json, post.format.value, instruction, _brand_info(brand))
+    except TimeoutError:
+        raise HTTPException(status.HTTP_504_GATEWAY_TIMEOUT, detail="The AI did not answer in time. Try again.")
+    post.body_json = new_body
+    post.title = post_title(new_body)
+    session.add(post)
+    session.commit()
+    session.refresh(post)
+    return _post_detail(post, session)
+
+
+class GeneratedImage(BaseModel):
+    image_url: str
+    prompt: str
+
+
+@router.post(
+    "/{post_id}/generate-image",
+    responses={501: {"description": "Image generation is turned off (IMAGE_GENERATION_ENABLED is not true)."}},
+)
+def generate_image(post_id: int, user: CurrentUser, session: SessionDep) -> GeneratedImage:
+    """Stub (#113): a placeholder image for an image post's image_prompt.
+
+    Off by default; set IMAGE_GENERATION_ENABLED=true to get a mock URL. A real image model plugs in here later.
+    """
+    post = _get_post_for_member(post_id, user, session)
+    if post.format != PostFormat.IMAGE:
+        raise HTTPException(status.HTTP_409_CONFLICT, detail="Only image posts can generate an image.")
+    if os.getenv("IMAGE_GENERATION_ENABLED", "false").lower() != "true":
+        raise HTTPException(status.HTTP_501_NOT_IMPLEMENTED, detail="Image generation is not available yet.")
+    prompt = str(post.body_json.get("image_prompt") or post.title)
+    return GeneratedImage(image_url=f"https://placehold.co/1080x1080?text={quote(prompt[:60])}", prompt=prompt)

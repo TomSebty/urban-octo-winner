@@ -58,11 +58,11 @@ def test_live_researcher_then_creator_text_post():
     print(f"creator done in {time.perf_counter() - t1:.1f}s", flush=True)
     print(
         "\nLIVE CREATOR\n"
-        + json.dumps(state["text_post"], indent=2, ensure_ascii=False),
+        + json.dumps(state["post"], indent=2, ensure_ascii=False),
         flush=True,
     )
 
     assert state["post_type"] == "text"
     assert state["goal"]
     assert state["angles"]
-    TextPostOutput.model_validate(state["text_post"])
+    TextPostOutput.model_validate(state["post"])
