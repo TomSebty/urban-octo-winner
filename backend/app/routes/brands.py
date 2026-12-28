@@ -1,13 +1,14 @@
 """Brand routes: create a brand (#39), read (#37) and update (#38) its profile, list its posts (#61),
-generate a text post (#58)."""
+generate posts (#58) and report critic warnings (#76)."""
 
 from datetime import date, datetime, time, timedelta, timezone
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Query, status
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlmodel import delete, select
 
+from app.ai.critic import Violation, find_banned_words
 from app.ai.edit_learning import suggest_banned_words
 from app.ai.graph.builder import run_post_pipeline, run_text_post_pipeline
 from app.core.auth import CurrentUser
@@ -299,10 +300,22 @@ class GenerateTextRequest(BaseModel):
 
 
 class GeneratedPost(BaseModel):
+    model_config = ConfigDict(
+        json_schema_extra={
+            "example": {
+                "id": 12,
+                "status": "draft",
+                "text_post": {"hook": "Smell that?", "body": "Cheap challah, fresh at 7am.", "cta": "Order by Thursday."},
+                "warnings": [{"word": "cheap", "field": "body"}],
+            }
+        }
+    )
+
     id: int
     # approved when the brand owner made it (#88), else draft.
     status: PostStatus
     text_post: TextPostOutput
+    warnings: list[Violation]
 
 
 class GenerateRequest(GenerateTextRequest):
@@ -318,6 +331,7 @@ class GeneratedAnyPost(BaseModel):
     critic_passed: bool
     critic_feedback: list[str]
     attempts: int
+    warnings: list[Violation]
 
 
 def _brand_info(brand: Brand) -> dict[str, Any]:
@@ -349,9 +363,25 @@ def _save_generated(session: SessionDep, brand: Brand, user: User, post_format: 
 AI_TIMEOUT = HTTPException(status.HTTP_504_GATEWAY_TIMEOUT, detail="The AI did not answer in time. Try again.")
 
 
+def _banned_warnings(brand: Brand, post: Any) -> list[Violation]:
+    return find_banned_words(post, sorted(w.word for w in brand.banned_words))
+
+
+def _reject_if_strict(strict: bool, warnings: list[Violation]) -> None:
+    if strict and warnings:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail={"message": "The generated post contains banned words.", "warnings": [w.model_dump() for w in warnings]},
+        )
+
+
 @router.post("/{brand_id}/generate/text", status_code=status.HTTP_201_CREATED)
 def generate_text_post(
-    brand_id: int, body: GenerateTextRequest, user: CurrentUser, session: SessionDep
+    brand_id: int,
+    body: GenerateTextRequest,
+    user: CurrentUser,
+    session: SessionDep,
+    strict: bool = Query(default=False, description="Reject a post that contains banned words (422) instead of saving it."),
 ) -> GeneratedPost:
     """Generate a text post (Researcher -> Creator -> Critic, with RAG) and save it. Any brand member.
 
@@ -364,12 +394,20 @@ def generate_text_post(
         text_post = run_text_post_pipeline(body.brief, _brand_info(brand), rag_context=rag_context)
     except TimeoutError:
         raise AI_TIMEOUT
+    warnings = _banned_warnings(brand, text_post)
+    _reject_if_strict(strict, warnings)
     post = _save_generated(session, brand, user, PostFormat.TEXT, text_post)
-    return GeneratedPost(id=post.id, status=post.status, text_post=text_post)
+    return GeneratedPost(id=post.id, status=post.status, text_post=text_post, warnings=warnings)
 
 
 @router.post("/{brand_id}/generate", status_code=status.HTTP_201_CREATED)
-def generate_post(brand_id: int, body: GenerateRequest, user: CurrentUser, session: SessionDep) -> GeneratedAnyPost:
+def generate_post(
+    brand_id: int,
+    body: GenerateRequest,
+    user: CurrentUser,
+    session: SessionDep,
+    strict: bool = Query(default=False, description="Reject a post that contains banned words (422) instead of saving it."),
+) -> GeneratedAnyPost:
     """Generate a text, carousel, image or reel post and save it. Any brand member.
 
     The Creator sees the brand's most similar past posts (RAG). The Critic checks lengths, CTA,
@@ -381,6 +419,8 @@ def generate_post(brand_id: int, body: GenerateRequest, user: CurrentUser, sessi
         state = run_post_pipeline(body.brief, _brand_info(brand), body.format.value, rag_context=rag_context)
     except TimeoutError:
         raise AI_TIMEOUT
+    warnings = _banned_warnings(brand, state["post"])
+    _reject_if_strict(strict, warnings)
     post = _save_generated(session, brand, user, body.format, state["post"])
     return GeneratedAnyPost(
         id=post.id,
@@ -390,6 +430,7 @@ def generate_post(brand_id: int, body: GenerateRequest, user: CurrentUser, sessi
         critic_passed=state.get("critic_passed", False),
         critic_feedback=state.get("critic_feedback") or [],
         attempts=state.get("attempts", 1),
+        warnings=warnings,
     )
 
 
