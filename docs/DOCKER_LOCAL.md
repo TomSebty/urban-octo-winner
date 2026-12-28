@@ -23,7 +23,7 @@ GEMINI_API_KEY=your-key
 JWT_SECRET=at-least-32-random-characters-here
 ```
 
-For Compose, you can also put `GEMINI_API_KEY` and `JWT_SECRET` in a file `infra/.env` (Docker Compose loads it automatically when you run from `infra/`).
+Compose loads `GEMINI_API_KEY` and `JWT_SECRET` from `backend/.env`. If the API was started before the key was filled in, recreate it: `docker compose -f docker-compose.app.yml up -d --force-recreate api`.
 
 ## 2. Start database + API
 
@@ -39,15 +39,18 @@ Migrations run on API startup (`alembic upgrade head`).
 
 ## 3. Seed demo data (once)
 
-From `backend/` on your host (uses the same `DATABASE_URL` as Compose if Postgres is on `localhost:5432`):
+The API container already ran migrations. Seed and embed from **WSL**, using a Linux venv in your home directory. Do not run `uv` against `backend/.venv` from WSL: that folder is the Windows venv (`Scripts/`), and uv will try to delete it.
 
 ```bash
-cd backend
-# Match backend/.env DATABASE_URL to localhost (see .env.example)
-uv run alembic upgrade head   # optional if API container already migrated
+wsl -d Ubuntu-20.04
+export UV_PROJECT_ENVIRONMENT="$HOME/.venvs/brandvoice-backend"
+cd "/mnt/f/Some Scripts/urban-octo-winner/backend"
+uv sync --python 3.11 --extra dev
 uv run python -m scripts.seed_demo
 uv run python -m app.cli embed-posts 1
 ```
+
+Keep `UV_PROJECT_ENVIRONMENT` set in that WSL shell for later `uv run` commands.
 
 Demo logins (see `backend/.env.example`): `owner@demo.brandvoice` / `demo-pass-123`.
 
@@ -79,6 +82,7 @@ If you prefer running `uvicorn` locally:
 cd infra
 docker compose up -d    # db only (docker-compose.yml)
 cd ../backend
+export UV_PROJECT_ENVIRONMENT="$HOME/.venvs/brandvoice-backend"
 uv run alembic upgrade head
 uv run uvicorn app.main:app --reload
 ```

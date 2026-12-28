@@ -4,8 +4,11 @@ WORKDIR /app
 
 RUN pip install --no-cache-dir uv
 
-COPY requirements.txt pyproject.toml ./
-RUN uv pip install --system -r requirements.txt
+# requirements.txt starts with "-e ." (the local package). Hatchling needs README.md
+# and app/ to build that, so install third-party deps first and copy the source after.
+COPY requirements.txt .
+RUN sed '/^-e /d' requirements.txt > /tmp/req.txt \
+    && uv pip install --system -r /tmp/req.txt
 
 COPY . .
 

@@ -63,6 +63,8 @@ export default function NewPostPage() {
       } else if (error instanceof ApiError && error.warnings?.length) {
         toast.error("הפוסט מכיל מילים אסורות ולא נשמר");
         setResult(null);
+      } else if (error instanceof ApiError && (error.status === 500 || error.status === 503)) {
+        toast.error("Gemini עמוס כרגע, נסו שוב בעוד רגע");
       } else {
         toast.error("לא הצלחנו ליצור את הפוסט, נסו שוב");
       }

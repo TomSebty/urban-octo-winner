@@ -53,7 +53,7 @@ export default function LoginPage() {
   }
 
   return (
-    <form ref={formRef} onSubmit={handleSubmit} className="flex w-full max-w-sm flex-col gap-5">
+    <form ref={formRef} method="post" onSubmit={handleSubmit} className="flex w-full max-w-sm flex-col gap-5">
       <div className="flex flex-col gap-2">
         <p className="text-sm font-semibold tracking-wide text-primary">טוב לראות אותך</p>
         <h1 className="text-4xl font-bold">כניסה לחשבון</h1>
