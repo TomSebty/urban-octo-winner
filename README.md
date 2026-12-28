@@ -1,5 +1,7 @@
 # Project
 
+To run the full app locally (API, database, and UI), follow [`docs/DOCKER_LOCAL.md`](docs/DOCKER_LOCAL.md). You only need to add a Gemini API key.
+
 ## Local database (Postgres 16 + pgvector)
 
 The database runs in Docker using the compose file at [`infra/docker-compose.yml`](infra/docker-compose.yml).

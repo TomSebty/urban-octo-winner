@@ -1,98 +1,112 @@
-# Run BrandVoice locally with Docker
+# Run BrandVoice locally
 
-Use this when you want Postgres and the API in containers, and the Next.js UI on your machine (hot reload).
+Use this to run the full app on your machine: Postgres + API in Docker, Next.js on the host.
+
+You only need to add a Gemini API key. Everything else has a local default.
 
 ## What you need
 
 - [Docker Desktop](https://www.docker.com/products/docker-desktop/) (or Docker Engine + Compose)
-- Node.js 20+ and npm (for the frontend)
-- A [Gemini API key](https://aistudio.google.com/apikey) in your environment
+- Node.js 20+ and npm
+- A [Gemini API key](https://aistudio.google.com/apikey)
 
-## 1. Configure env
+## 1. Create the env files
 
-From the repo root, copy and fill in secrets:
+From the repo root.
+
+**Windows PowerShell**
+
+```powershell
+Copy-Item backend\.env.example backend\.env
+Copy-Item frontend\.env.example frontend\.env.local
+```
+
+**macOS / Linux / Git Bash**
 
 ```bash
 cp backend/.env.example backend/.env
+cp frontend/.env.example frontend/.env.local
 ```
 
-Set at least:
+Open `backend/.env` and set:
 
 ```env
 GEMINI_API_KEY=your-key
-JWT_SECRET=at-least-32-random-characters-here
 ```
 
-Compose loads `GEMINI_API_KEY` and `JWT_SECRET` from `backend/.env`. If the API was started before the key was filled in, recreate it: `docker compose -f docker-compose.app.yml up -d --force-recreate api`.
+Leave `JWT_SECRET` empty for local Docker. The API container fills in a local-only default.
 
-## 2. Start database + API
+## 2. Start Postgres and the API
 
 ```bash
 cd infra
 docker compose -f docker-compose.app.yml up -d --build
 ```
 
-- Postgres: `localhost:5432` (user/password/db: `app` / `app` / `app`)
-- API: [http://localhost:8000](http://localhost:8000) — health at `/health`, Swagger at `/docs`
+Wait until these work:
 
-Migrations run on API startup (`alembic upgrade head`).
+- API health: http://localhost:8000/health
+- Swagger: http://localhost:8000/docs
 
-## 3. Seed demo data (once)
+The API container runs database migrations on startup.
 
-The API container already ran migrations. Seed and embed from **WSL**, using a Linux venv in your home directory. Do not run `uv` against `backend/.venv` from WSL: that folder is the Windows venv (`Scripts/`), and uv will try to delete it.
+If you add or change `GEMINI_API_KEY` after the API is already running:
 
 ```bash
-wsl -d Ubuntu-20.04
-export UV_PROJECT_ENVIRONMENT="$HOME/.venvs/brandvoice-backend"
-cd "/mnt/f/Some Scripts/urban-octo-winner/backend"
-uv sync --python 3.11 --extra dev
-uv run python -m scripts.seed_demo
-uv run python -m app.cli embed-posts 1
+docker compose -f docker-compose.app.yml up -d --force-recreate api
 ```
 
-Keep `UV_PROJECT_ENVIRONMENT` set in that WSL shell for later `uv run` commands.
+## 3. Load demo data
 
-Demo logins (see `backend/.env.example`): `owner@demo.brandvoice` / `demo-pass-123`.
+Run these from any terminal. They execute inside the API container, so you do not need Python on the host.
 
-## 4. Start the frontend
+```bash
+docker exec brandvoice-api python -m scripts.seed_demo
+docker exec brandvoice-api python -m app.cli embed-posts 1
+```
+
+Demo logins (English keyboard):
+
+- Owner: `owner@demo.brandvoice` / `demo-pass-123`
+- Creator: `creator@demo.brandvoice` / `demo-pass-123`
+
+## 4. Start the UI
 
 ```bash
 cd frontend
-cp .env.example .env.local
 npm install
 npm run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000).
+Open http://localhost:3000 and log in as the demo owner.
 
-## End-to-end flow in the UI
+## Use the app
 
-1. **Login** as the demo owner.
-2. **פרופיל המותג** (`/brand`): set tone/audience, upload past posts (CSV/Excel) — embeddings run in the background on the API.
-3. **יצירת תוכן** (`/new-post`): pick format (text / carousel / image / reel), enter a brief, generate. You see critic notes, banned-word warnings, and a link to the draft.
-4. **ספריית התוכן** → open a post → **AI edit** quick actions, then **שליחה לאישור** if you are the author.
+1. **פרופיל המותג** (`/brand`): confirm tone/audience. You can upload more past posts; they are embedded in the background.
+2. **יצירת תוכן** (`/new-post`): pick text / carousel / image / reel, write a brief, generate.
+3. Open the post from **ספריית התוכן**. Use the AI edit buttons if you want, then submit for approval if you are logged in as the creator.
 
-More AI detail: [`AI.md`](AI.md).
+If generate fails, wait a few seconds and retry. Gemini sometimes returns 503 when the model is busy.
 
-## Postgres only (API on host)
+## If something fails
 
-If you prefer running `uvicorn` locally:
+| What you see | What to do |
+|---|---|
+| Docker build fails | Start Docker Desktop and run the compose command from `infra/` |
+| Port 5432, 8000, or 3000 is in use | Stop the other process using that port |
+| Login fails | Confirm the API is up at http://localhost:8000/health |
+| Generate fails immediately | Set `GEMINI_API_KEY` in `backend/.env`, then recreate the API (step 2) |
+| UI cannot reach the API | `frontend/.env.local` must contain `NEXT_PUBLIC_API_URL=http://localhost:8000` |
+
+## Stop
 
 ```bash
 cd infra
-docker compose up -d    # db only (docker-compose.yml)
-cd ../backend
-export UV_PROJECT_ENVIRONMENT="$HOME/.venvs/brandvoice-backend"
-uv run alembic upgrade head
-uv run uvicorn app.main:app --reload
+docker compose -f docker-compose.app.yml down
 ```
 
-Then start the frontend as in step 4.
-
-## Stop and reset
+To wipe the local database as well:
 
 ```bash
-cd infra
-docker compose -f docker-compose.app.yml down      # keep data
-docker compose -f docker-compose.app.yml down -v   # wipe Postgres volume
+docker compose -f docker-compose.app.yml down -v
 ```
