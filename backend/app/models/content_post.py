@@ -49,6 +49,9 @@ class ContentPost(SQLModel, table=True):
         default_factory=dict,
         sa_column=Column(JSON().with_variant(JSONB(), "postgresql"), nullable=False),
     )
+    # When the owner plans to publish it (#185). Only approved posts are scheduled; None = not scheduled.
+    # Indexed: the calendar (#111) asks for one month at a time.
+    scheduled_for: datetime | None = Field(default=None, sa_type=DateTime(timezone=True), index=True)
     created_at: datetime = Field(
         default_factory=_utc_now,
         sa_type=DateTime(timezone=True),

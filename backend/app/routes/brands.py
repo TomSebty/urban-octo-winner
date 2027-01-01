@@ -11,6 +11,7 @@ from sqlmodel import delete, select
 from app.ai.edit_learning import suggest_banned_words
 from app.ai.graph.builder import run_post_pipeline, run_text_post_pipeline
 from app.core.auth import CurrentUser
+from app.core.dates import as_utc
 from app.core.security import create_access_token
 from app.db import SessionDep
 from app.models import (
@@ -252,8 +253,15 @@ class PostSummary(BaseModel):
     format: PostFormat
     status: PostStatus
     body_json: dict[str, Any]
+    # The planned publish time (#185), or None when not scheduled.
+    scheduled_for: datetime | None = None
     created_at: datetime
     updated_at: datetime
+
+    @field_validator("scheduled_for")
+    @classmethod
+    def scheduled_in_utc(cls, value: datetime | None) -> datetime | None:
+        return as_utc(value)
 
 
 def _start_of(day: date) -> datetime:
@@ -268,10 +276,16 @@ def list_brand_posts(
     status_filter: PostStatus | None = Query(default=None, alias="status"),
     date_from: date | None = None,
     date_to: date | None = None,
+    scheduled_after: datetime | None = None,
+    scheduled_before: datetime | None = None,
     limit: int = Query(default=20, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
 ) -> list[PostSummary]:
-    """The brand's posts, last updated first. Dates filter on creation day (UTC), both ends included."""
+    """The brand's posts, last updated first. Dates filter on creation day (UTC), both ends included.
+
+    scheduled_after / scheduled_before (#185) are exact times, so the calendar can ask for one month
+    in the user's own timezone: after is included, before is not. Either one leaves out unscheduled posts.
+    """
     _get_brand_for_member(brand_id, user, session)
     query = select(ContentPost).where(ContentPost.brand_id == brand_id)
     if status_filter is not None:
@@ -280,6 +294,10 @@ def list_brand_posts(
         query = query.where(ContentPost.created_at >= _start_of(date_from))
     if date_to is not None:
         query = query.where(ContentPost.created_at < _start_of(date_to + timedelta(days=1)))
+    if scheduled_after is not None:
+        query = query.where(ContentPost.scheduled_for >= as_utc(scheduled_after))
+    if scheduled_before is not None:
+        query = query.where(ContentPost.scheduled_for < as_utc(scheduled_before))
     posts = session.exec(
         query.order_by(ContentPost.updated_at.desc(), ContentPost.id.desc()).offset(offset).limit(limit)
     ).all()
