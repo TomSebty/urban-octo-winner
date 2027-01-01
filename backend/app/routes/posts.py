@@ -1,8 +1,8 @@
 """Post routes: read one post (#116), submit it for approval (#86), approve / reject it (#87),
-AI edit (#77) and the image generation stub (#113)."""
+AI edit (#77), the image generation stub (#113) and scheduling (#185)."""
 
 import os
-from datetime import datetime
+from datetime import datetime, timezone
 from enum import StrEnum
 from typing import Any
 from urllib.parse import quote
@@ -13,6 +13,7 @@ from sqlmodel import select
 
 from app.ai.edit import QUICK_ACTIONS, edit_post
 from app.core.auth import CurrentUser
+from app.core.dates import as_utc
 from app.db import SessionDep
 from app.models import (
     ApprovalDecision,
@@ -45,8 +46,32 @@ class PostDetail(BaseModel):
     author_email: str | None
     # The comment on the latest approve / reject decision, so the creator sees what to fix.
     last_review_comment: str | None
+    # The planned publish time (#185), or None when not scheduled.
+    scheduled_for: datetime | None
     created_at: datetime
     updated_at: datetime
+
+    @field_validator("scheduled_for")
+    @classmethod
+    def scheduled_in_utc(cls, value: datetime | None) -> datetime | None:
+        return as_utc(value)
+
+
+class ScheduleRequest(BaseModel):
+    # Required key: a date sets the schedule, null clears it.
+    scheduled_for: datetime | None
+
+    @field_validator("scheduled_for")
+    @classmethod
+    def future_with_timezone(cls, value: datetime | None) -> datetime | None:
+        if value is None:
+            return None
+        if value.tzinfo is None:
+            raise ValueError("scheduled_for must include a timezone, e.g. 2027-01-15T10:00:00+02:00.")
+        value = value.astimezone(timezone.utc)  # store every time in UTC
+        if value <= datetime.now(timezone.utc):
+            raise ValueError("scheduled_for must be in the future.")
+        return value
 
 
 class ApproveRequest(BaseModel):
@@ -97,6 +122,7 @@ def _post_detail(post: ContentPost, session: SessionDep) -> PostDetail:
         body_json=post.body_json,
         author_email=author.email if author else None,
         last_review_comment=latest.comment if latest else None,
+        scheduled_for=post.scheduled_for,
         created_at=post.created_at,
         updated_at=post.updated_at,
     )
@@ -238,3 +264,27 @@ def generate_image(post_id: int, user: CurrentUser, session: SessionDep) -> Gene
         raise HTTPException(status.HTTP_501_NOT_IMPLEMENTED, detail="Image generation is not available yet.")
     prompt = str(post.body_json.get("image_prompt") or post.title)
     return GeneratedImage(image_url=f"https://placehold.co/1080x1080?text={quote(prompt[:60])}", prompt=prompt)
+
+
+@router.put("/{post_id}/schedule")
+def schedule_post(post_id: int, body: ScheduleRequest, user: CurrentUser, session: SessionDep) -> PostDetail:
+    """The brand owner sets (or, with null, clears) when an approved post will be published (#185).
+
+    An approved post never goes back to draft today (AI edit is for drafts and rejected posts only),
+    so a schedule cannot outlive its approval. If that ever changes, clear scheduled_for there.
+    """
+    post = session.get(ContentPost, post_id)
+    if post is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Post not found.")
+    brand = session.get(Brand, post.brand_id)
+    # Only the real owner, like approve / reject: everyone else on the brand can only see the date.
+    if brand.owner_user_id != user.id:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, detail="Only the brand owner can schedule posts.")
+    if post.status != PostStatus.APPROVED:
+        raise HTTPException(status.HTTP_409_CONFLICT, detail="Only approved posts can be scheduled.")
+
+    post.scheduled_for = body.scheduled_for
+    session.add(post)
+    session.commit()
+    session.refresh(post)
+    return _post_detail(post, session)
