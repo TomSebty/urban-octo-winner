@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ClipboardCheck, FileText, LogOut, Plus, Settings, Store, Users } from "lucide-react";
+import { CalendarDays, ClipboardCheck, FileText, LogOut, Plus, Settings, Store, Users } from "lucide-react";
 import { BrandLogo } from "@/components/brand-logo";
 import { apiFetch } from "@/lib/api";
 import { clearAccessToken } from "@/lib/auth-storage";
@@ -12,6 +12,7 @@ import { ROLE_LABELS, type Role } from "@/lib/roles";
 const navItems = [
   { href: "/library", label: "ספריית התוכן", icon: FileText },
   { href: "/new-post", label: "יצירת תוכן", icon: Plus },
+  { href: "/calendar", label: "לוח תוכן", icon: CalendarDays },
   { href: "/brand", label: "פרופיל המותג", icon: Store },
   { href: "/settings", label: "הגדרות", icon: Settings },
 ];
