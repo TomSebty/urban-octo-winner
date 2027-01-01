@@ -148,9 +148,11 @@ export default function CalendarPage() {
                         key={post.id}
                         href={`/content/${post.id}`}
                         title={post.title}
-                        className="truncate rounded-md bg-primary/10 px-1.5 py-0.5 text-xs hover:bg-primary/20"
+                        className="flex flex-col rounded-md bg-primary/10 px-1.5 py-1 text-xs hover:bg-primary/20"
                       >
-                        <span className="font-semibold">{formatTime(post.scheduled_for!)}</span> {post.title}
+                        <span className="font-semibold">{formatTime(post.scheduled_for!)}</span>
+                        {/* Narrow cells: up to two lines of the title, the full title shows on hover. */}
+                        <span className="line-clamp-2 leading-snug">{post.title}</span>
                       </Link>
                     ))}
                   </div>
